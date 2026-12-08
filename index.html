@@ -24,6 +24,7 @@
 </div>
 <button class="button" id="inBtn">出勤する</button>
 <button class="button out" id="outBtn">退勤する</button>
+<div id="done" class="done hidden" role="status" aria-live="assertive"></div>
 <p class="notice" id="msg" role="status"></p>
 <div class="row"><h2 style="margin:0">打刻履歴</h2><div><button class="secondary small" id="prev">◀</button> <b id="monthLabel"></b> <button class="secondary small" id="next">▶</button></div></div>
 <div id="history"></div>
@@ -42,6 +43,7 @@
 </div>
 </section>
 
+<div id="busy" class="busy hidden" role="alert" aria-live="assertive"><div class="busy-box"><div class="spin"></div><div id="busyText">記録しています…</div><div id="busySec" class="muted"></div><div class="muted">そのままお待ちください。<br>もう一度押さなくて大丈夫です。</div></div></div>
 <p class="warning" id="config-warn" hidden>config.js に Apps Script のURLが設定されていません。</p>
 </main>
 

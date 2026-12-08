@@ -15,9 +15,10 @@ function show(view){['login','main'].forEach(v=>$(v).classList.toggle('hidden',v
 
 async function api(action,data){
   if(!API)throw new Error('config.js にAPIのURLが設定されていません');
-  let res;
-  try{res=await fetch(API,{method:'POST',body:JSON.stringify({action,token:S&&S.token,...data})})}
-  catch(e){throw new Error('通信できません。電波の良い場所でもう一度お試しください')}
+  let res;const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),data&&data.timeoutMs||45000);
+  try{res=await fetch(API,{method:'POST',signal:ctl.signal,body:JSON.stringify({action,token:S&&S.token,...data})})}
+  catch(e){const err=new Error(e&&e.name==='AbortError'?'時間がかかっています':'通信できません。電波の良い場所でもう一度お試しください');err.network=true;throw err}
+  finally{clearTimeout(timer)}
   let j;try{j=await res.json()}catch(e){throw new Error('サーバーの応答が不正です')}
   if(!j.ok){if(j.code==='AUTH'){logout(j.error)}const err=new Error(j.error);err.handled=j.code==='AUTH';throw err}
   return j;
@@ -52,8 +53,11 @@ function paintShift(){[...$('shiftSeg').children].forEach(b=>b.classList.toggle(
 
 /* ---- 打刻 ---- */
 async function refresh(){
-  try{
-    st=await api('status',{month});
+  try{st=await api('status',{month});render()}
+  catch(e){if(!e.handled)say('msg',e.message,'err')}
+}
+function render(){
+  {
     const o=st.open;
     $('state').textContent=o?'勤務中':'勤務前';
     $('inForm').classList.toggle('hidden',!!o);
@@ -79,19 +83,52 @@ async function refresh(){
       d.append(document.createTextNode(`\n理由：${r.reason}`+(r.comment?`\nコメント：${r.comment}`:'')));
       q.append(d);
     }
-  }catch(e){if(!e.handled)say('msg',e.message,'err')}
+  }
 }
 $('inBtn').onclick=()=>doPunch('in');$('outBtn').onclick=()=>doPunch('out');
+let punching=false,busyTimer=null;
+const newRid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2));
+function showBusy(text){
+  $('busyText').textContent=text;$('busy').classList.remove('hidden');
+  const t0=Date.now();$('busySec').textContent='';
+  busyTimer=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('busySec').textContent=s>=2?s+'秒':''},500);
+}
+function hideBusy(){clearInterval(busyTimer);$('busy').classList.add('hidden')}
+function showDone(text,sub,ng){
+  const d=$('done');d.className='done'+(ng?' ng':'');d.textContent=text;
+  if(sub){const s=document.createElement('small');s.textContent=sub;d.append(s)}
+  d.scrollIntoView({block:'nearest'});
+  clearTimeout(showDone.t);if(!ng)showDone.t=setTimeout(()=>d.classList.add('hidden'),15000);
+}
 async function doPunch(type){
+  if(punching)return;
   const label=type==='in'?'出勤':'退勤';
   const extra=type==='in'?`\n${shift}／${$('site').value}`:'';
   if(!confirm(label+'を記録しますか？'+extra))return;
-  busy([$('inBtn'),$('outBtn')],true);say('msg','送信中…');
+  punching=true;showBusy(label+'を記録しています…');say('msg','');$('done').classList.add('hidden');
+  const rid=newRid();
   try{
     if(type==='in')store.set('olive_att_site_'+S.user.id,$('site').value);
-    const j=await api('punch',{type,shift,site:$('site').value});
-    await refresh();say('msg',`${label}を記録しました（${j.at.slice(11,16)}）`,'ok');
-  }catch(e){await refresh();if(!e.handled)say('msg',e.message,'err')}
+    const j=await api('punch',{type,shift,site:$('site').value,rid});
+    month=j.month;st={...(st||{requests:[]}),month:j.month,open:j.open,records:j.records};render();
+    hideBusy();
+    showDone('✓ '+label+'を記録しました',j.at.slice(0,10).replace(/-/g,'/')+' '+j.at.slice(11,16));
+    if(navigator.vibrate)navigator.vibrate(60);
+  }catch(e){
+    if(e.handled){hideBusy();return}
+    // 通信が切れた・遅すぎた場合は、記録されたかを確認して知らせる(同じ rid なので再送しても二重にならない)
+    if(e.network){
+      showBusy('記録されたか確認しています…');
+      try{
+        const j=await api('punch',{type,shift,site:$('site').value,rid,timeoutMs:30000});
+        month=j.month;st={...(st||{requests:[]}),month:j.month,open:j.open,records:j.records};render();
+        hideBusy();showDone('✓ '+label+'を記録しました',j.at.slice(0,10).replace(/-/g,'/')+' '+j.at.slice(11,16));
+        punching=false;return;
+      }catch(e2){if(e2.handled){hideBusy();punching=false;return}}
+    }
+    hideBusy();await refresh();
+    showDone('記録できていません',(e.message||'')+'\n電波を確認して、もう一度押してください',true);
+  }finally{punching=false}
 }
 $('prev').onclick=()=>{month=shiftMonth(month,-1);refresh()};
 $('next').onclick=()=>{month=shiftMonth(month,1);refresh()};
