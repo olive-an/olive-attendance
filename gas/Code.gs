@@ -120,6 +120,20 @@ function getConf() {
 function num(v, d) { var n = Number(v); return isFinite(n) && v !== '' ? n : d; }
 
 /* ---------- 時刻 ---------- */
+/** シートの日時セルが日付型に自動変換されていても、'yyyy-MM-dd HH:mm:ss' の文字列として読む */
+function tstr(v) {
+  if (v instanceof Date) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm:ss');
+  return v == null ? '' : String(v);
+}
+/** 日時を書くセルを先にテキスト書式にして、自動で日付型に変換されないようにする */
+function setText(sh, row, col, val) { sh.getRange(row, col).setNumberFormat('@').setValue(val); }
+function appendRowText(sh, row, textCols) {
+  var r = sh.getLastRow() + 1;
+  textCols.forEach(function (c) { sh.getRange(r, c).setNumberFormat('@'); });
+  sh.getRange(r, 1, 1, row.length).setValues([row]);
+}
+var PUNCH_TIME_COLS = [6, 7, 12, 13], REQ_TIME_COLS = [2, 6, 7, 8, 9, 14];
+
 function nowStr() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
 function toDate(s) { return new Date(s.replace(' ', 'T') + '+09:00'); }
 function normTime(s) {
@@ -138,7 +152,7 @@ function calc(inAt, outAt, shift, conf) {
 /* ---------- 従業員・認証 ---------- */
 function empFromRow(r, i) {
   return { row: i + 2, id: String(r[0]), name: r[1], kana: r[2], type: r[3], site: r[4], active: r[5] === true || String(r[5]).toUpperCase() === 'TRUE',
-    hash: r[6], salt: r[7], mustChange: r[8] === true || String(r[8]).toUpperCase() === 'TRUE', fails: Number(r[9]) || 0, lockUntil: r[10] || '' };
+    hash: r[6], salt: r[7], mustChange: r[8] === true || String(r[8]).toUpperCase() === 'TRUE', fails: Number(r[9]) || 0, lockUntil: tstr(r[10]) };
 }
 function findEmp(id) {
   id = String(id || '').trim();
@@ -184,10 +198,13 @@ function login(req) {
   if (hashPin(String(req.pin || ''), e.salt) !== e.hash) {
     var fails = e.fails + 1, lock = '';
     if (fails >= MAX_FAIL) { lock = Utilities.formatDate(new Date(Date.now() + LOCK_MIN * 60000), TZ, 'yyyy-MM-dd HH:mm:ss'); fails = 0; }
-    e.sh.getRange(e.row, 10, 1, 2).setValues([[fails, lock]]);
+    e.sh.getRange(e.row, 10).setValue(fails);
+    setText(e.sh, e.row, 11, lock);
     fail(lock ? MAX_FAIL + '回間違えたため' + LOCK_MIN + '分間ロックしました' : generic);
   }
-  e.sh.getRange(e.row, 10, 1, 3).setValues([[0, '', nowStr()]]);
+  e.sh.getRange(e.row, 10).setValue(0);
+  setText(e.sh, e.row, 11, '');
+  setText(e.sh, e.row, 12, nowStr());
   var conf = getConf();
   return { ok: true, token: makeToken(e), user: { id: e.id, name: e.name, admin: isAdmin(e), mustChange: e.mustChange }, conf: { sites: conf.sites, shifts: SHIFTS } };
 }
@@ -229,13 +246,14 @@ function adminResetPin(req) {
   if (!e) fail('従業員が見つかりません');
   var pin = randomPin(), salt = Utilities.getUuid();
   e.sh.getRange(e.row, 7, 1, 3).setValues([[hashPin(pin, salt), salt, true]]);
-  e.sh.getRange(e.row, 10, 1, 2).setValues([[0, '']]);
+  e.sh.getRange(e.row, 10).setValue(0);
+  setText(e.sh, e.row, 11, '');
   return { ok: true, name: e.name, pin: pin };
 }
 
 /* ---------- 打刻 ---------- */
 function recFromRow(r, i) {
-  return { row: i + 2, id: r[0], empId: String(r[1]), name: r[2], shift: r[3], site: r[4], inAt: r[5], outAt: r[6], brk: r[7], work: r[8], state: r[9], note: r[10] };
+  return { row: i + 2, id: r[0], empId: String(r[1]), name: r[2], shift: r[3], site: r[4], inAt: tstr(r[5]), outAt: tstr(r[6]), brk: r[7], work: r[8], state: r[9], note: r[10] };
 }
 function pub(r) { return { id: r.id, empId: r.empId, name: r.name, shift: r.shift, site: r.site, inAt: r.inAt, outAt: r.outAt, brk: r.brk, work: r.work, state: r.state, note: r.note }; }
 function recId() { return 'R' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000); }
@@ -255,7 +273,7 @@ function punch(e, req) {
   var m = myRecords(e.id), open = openRecord(m.list);
   if (open && minutesBetween(open.inAt, now) > conf.maxHours * 60) {
     m.sh.getRange(open.row, 10, 1, 1).setValue('打刻漏れ');
-    m.sh.getRange(open.row, 13).setValue(now);
+    setText(m.sh, open.row, 13, now);
     open.state = '打刻漏れ';
     if (req.type === 'out') fail('前回の出勤から' + conf.maxHours + '時間以上経っています。修正申請をしてください');
     open = null;
@@ -265,14 +283,15 @@ function punch(e, req) {
     if (SHIFTS.indexOf(req.shift) < 0) fail('勤務区分を選んでください');
     if (conf.sites.indexOf(req.site) < 0) fail('勤務先を選んでください');
     var row = [recId(), e.id, e.name, req.shift, req.site, now, '', '', '', '勤務中', String(req.note || '').slice(0, 100), now, now];
-    m.sh.appendRow(row);
+    appendRowText(m.sh, row, PUNCH_TIME_COLS);
     return { ok: true, at: now, record: pub(recFromRow(row, 0)) };
   }
   if (req.type === 'out') {
     if (!open) fail('出勤の記録がありません');
     var c = calc(open.inAt, now, open.shift, conf);
-    m.sh.getRange(open.row, 7, 1, 4).setValues([[now, c.brk, c.work, '完了']]);
-    m.sh.getRange(open.row, 13).setValue(now);
+    setText(m.sh, open.row, 7, now);
+    m.sh.getRange(open.row, 8, 1, 3).setValues([[c.brk, c.work, '完了']]);
+    setText(m.sh, open.row, 13, now);
     return { ok: true, at: now, work: c.work };
   }
   fail('不明な打刻です');
@@ -289,7 +308,7 @@ function status(e, req) {
 
 /* ---------- 修正申請 ---------- */
 function reqObj(r) {
-  return { id: r[0], at: r[1], empId: String(r[2]), name: r[3], recordId: r[4], oldIn: r[5], oldOut: r[6], newIn: r[7], newOut: r[8], newShift: r[9], reason: r[10], state: r[11], decidedBy: r[12], decidedAt: r[13], comment: r[14] };
+  return { id: r[0], at: tstr(r[1]), empId: String(r[2]), name: r[3], recordId: r[4], oldIn: tstr(r[5]), oldOut: tstr(r[6]), newIn: tstr(r[7]), newOut: tstr(r[8]), newShift: r[9], reason: r[10], state: r[11], decidedBy: r[12], decidedAt: tstr(r[13]), comment: r[14] };
 }
 
 function requestCorrection(e, req) {
@@ -313,10 +332,10 @@ function requestCorrection(e, req) {
   var t = load(SH.REQ);
   for (var i = 0; i < t.rows.length; i++) {
     var r = t.rows[i];
-    if (String(r[2]) === e.id && r[11] === '申請中' && (recordId ? r[4] === recordId : !r[4] && r[7] === newIn)) fail('同じ内容の申請がすでにあります');
+    if (String(r[2]) === e.id && r[11] === '申請中' && (recordId ? r[4] === recordId : !r[4] && tstr(r[7]) === newIn)) fail('同じ内容の申請がすでにあります');
   }
   var row = ['Q' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000), now, e.id, e.name, recordId, oldIn, oldOut, newIn, newOut, shift, reason, '申請中', '', '', ''];
-  t.sh.appendRow(row);
+  appendRowText(t.sh, row, REQ_TIME_COLS);
   return { ok: true, request: reqObj(row) };
 }
 
@@ -345,12 +364,14 @@ function adminDecide(admin, req) {
       if (found < 0) fail('対象の打刻が見つかりません');
       var cur = p.rows[found].slice();
       cur[3] = q.newShift; cur[5] = q.newIn; cur[6] = q.newOut; cur[7] = c.brk; cur[8] = c.work; cur[9] = '修正済';
-      cur[10] = (cur[10] ? cur[10] + ' / ' : '') + '修正承認 ' + q.id; cur[12] = now;
+      cur[10] = (cur[10] ? cur[10] + ' / ' : '') + '修正承認 ' + q.id; cur[11] = tstr(cur[11]); cur[12] = now;
+      PUNCH_TIME_COLS.forEach(function (c) { p.sh.getRange(found + 2, c).setNumberFormat('@'); });
       setRow(p.sh, found + 2, cur);
     } else {
-      p.sh.appendRow([recId(), q.empId, q.name, q.newShift, '', q.newIn, q.newOut, c.brk, c.work, '修正済', '追加承認 ' + q.id, now, now]);
+      appendRowText(p.sh, [recId(), q.empId, q.name, q.newShift, '', q.newIn, q.newOut, c.brk, c.work, '修正済', '追加承認 ' + q.id, now, now], PUNCH_TIME_COLS);
     }
   }
+  t.sh.getRange(idx + 2, 14).setNumberFormat('@');
   t.sh.getRange(idx + 2, 12, 1, 4).setValues([[decision === '承認' ? '承認' : '却下', admin.name, now, comment]]);
   return { ok: true };
 }
@@ -359,7 +380,7 @@ function adminDecide(admin, req) {
 function adminMonth(req) {
   var month = /^\d{4}-\d{2}$/.test(req.month || '') ? req.month : nowStr().slice(0, 7);
   var p = load(SH.PUNCH), recs = [];
-  p.rows.forEach(function (r, i) { if (String(r[5]).slice(0, 7) === month) recs.push(pub(recFromRow(r, i))); });
+  p.rows.forEach(function (r, i) { if (tstr(r[5]).slice(0, 7) === month) recs.push(pub(recFromRow(r, i))); });
   var et = load(SH.EMP), emps = et.rows.map(function (r, i) {
     var e = empFromRow(r, i);
     return { id: e.id, name: e.name, type: e.type, site: e.site, active: e.active, pinSet: !!e.hash, mustChange: e.mustChange };
