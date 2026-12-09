@@ -56,13 +56,28 @@ async function refresh(){
   try{st=await api('status',{month});render()}
   catch(e){if(!e.handled)say('msg',e.message,'err')}
 }
+// 退勤の直後は誤って出勤を押さないよう、数分だけ「出勤する」を止める
+const INLOCK_MIN=3;let inLockT=null;
+function applyInLock(){
+  clearTimeout(inLockT);
+  let left=0;
+  if(!st.open){
+    const last=(st.records||[]).filter(r=>r.outAt).map(r=>String(r.outAt)).sort().pop();
+    if(last){const t=new Date(last.replace(' ','T')+'+09:00').getTime();left=t+INLOCK_MIN*60000-Date.now()}
+  }
+  const lock=!!st.open||(left>0&&left<=INLOCK_MIN*60000);
+  $('inBtn').disabled=lock;
+  if(!st.open&&lock){
+    $('inBtn').textContent='出勤する（退勤直後のため少しお待ちください）';
+    inLockT=setTimeout(applyInLock,Math.min(left+500,30000));
+  }else $('inBtn').textContent='出勤する';
+}
 function render(){
   {
     const o=st.open;
     $('state').textContent=o?'勤務中':'勤務前';
     $('inForm').classList.toggle('hidden',!!o);
-    $('inBtn').disabled=!!o;$('outBtn').disabled=!o;
-    if(o)say('msg',`${o.shift}　${hm(o.inAt)} 出勤　${o.site}`);
+    $('outBtn').disabled=!o;applyInLock();
     $('monthLabel').textContent=month.replace('-','年')+'月';
     const h=$('history');h.replaceChildren();
     if(!st.records.length)h.textContent='この月の記録はありません';
