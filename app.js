@@ -26,13 +26,13 @@ async function api(action,data){
 function busy(btns,on){btns.forEach(b=>b.disabled=on)}
 
 /* ---- ログイン ---- */
-function logout(msg){S=null;store.del(SKEY);show('login');$('pin').value='';$('empId').value=store.get(EKEY)||'';say('loginMsg',msg||'','err')}
+function logout(msg){S=null;store.del(SKEY);show('login');$('pin').value='';$('empId').value='';say('loginMsg',msg||'','err')}
 $('loginBtn').onclick=async()=>{
   const b=$('loginBtn');busy([b],true);say('loginMsg','');
   try{
     const empId=$('empId').value.trim();
     const j=await api('login',{empId,pin:$('pin').value});
-    S={token:j.token,user:j.user,conf:j.conf};store.set(SKEY,JSON.stringify(S));store.set(EKEY,empId);$('pin').value='';
+    S={token:j.token,user:j.user,conf:j.conf};store.set(SKEY,JSON.stringify(S));$('pin').value='';
     start();
   }catch(e){if(!e.handled)say('loginMsg',e.message,'err')}finally{busy([b],false)}
 };
@@ -286,6 +286,7 @@ $('csv').onclick=()=>{
 setInterval(()=>{$('clock').textContent=jst()},1000);$('clock').textContent=jst();
 if(!API)$('config-warn').hidden=false;
 try{S=JSON.parse(store.get(SKEY)||'null')}catch(e){S=null}
-if(S&&S.token)start();else{show('login');$('empId').value=store.get(EKEY)||''}
+if(S&&S.token)start();else{show('login');$('empId').value=''}
+store.del(EKEY);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 })();
