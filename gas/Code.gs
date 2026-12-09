@@ -12,7 +12,7 @@ var HEAD = {
   PUNCH: ['記録ID', '従業員ID', '氏名', '勤務区分', '勤務先', '出勤日時', '退勤日時', '休憩分', '実労働分', '状態', '備考', '登録日時', '更新日時'],
   REQ: ['申請ID', '申請日時', '従業員ID', '氏名', '記録ID', '修正前出勤', '修正前退勤', '修正後出勤', '修正後退勤', '修正後勤務区分', '理由', '状態', '承認者', '承認日時', '承認コメント']
 };
-var SHIFTS = ['日勤', '夜勤', '直行直帰'];
+var SHIFTS = ['日勤', '夜勤', '直行直帰', '通常']; // 「通常」は勤務区分を選ばない運用(config.js の OLIVE_SIMPLE)用
 var TOKEN_DAYS = 14, MAX_FAIL = 5, LOCK_MIN = 15;
 
 /* ---------- エントリポイント ---------- */
@@ -131,7 +131,7 @@ function readConf() {
   var t = load(SH.CONF), m = {};
   t.rows.forEach(function (r) { if (r[0]) m[r[0]] = r[1]; });
   return {
-    breaks: { '日勤': num(m['日勤休憩分'], 60), '夜勤': num(m['夜勤休憩分'], 60), '直行直帰': num(m['直行直帰休憩分'], 60) },
+    breaks: { '日勤': num(m['日勤休憩分'], 60), '夜勤': num(m['夜勤休憩分'], 60), '直行直帰': num(m['直行直帰休憩分'], 60), '通常': num(m['通常休憩分'], 60) },
     minWork: num(m['休憩控除の最低勤務分'], 360),
     sites: String(m['勤務先'] || '本部').split(/[,、]/).map(function (s) { return s.trim(); }).filter(String),
     maxHours: num(m['打刻の有効時間'], 24)
