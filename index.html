@@ -19,8 +19,8 @@
 <div id="clock"></div>
 <div class="status" id="state">…</div>
 <div id="inForm">
-<label>勤務区分</label><div class="seg" id="shiftSeg"></div>
-<label for="site">勤務先</label><select id="site"></select>
+<div id="pickRow"><label>勤務区分</label><div class="seg" id="shiftSeg"></div>
+<label for="site">勤務先</label><select id="site"></select></div>
 </div>
 <button class="button" id="inBtn">出勤する</button>
 <button class="button out" id="outBtn">退勤する</button>
@@ -51,7 +51,7 @@
 <dialog id="reqDlg"><form method="dialog" id="reqForm">
 <h2 style="margin-top:0">修正の申請</h2>
 <p class="muted" id="reqTarget"></p>
-<label>勤務区分</label><select id="rqShift"></select>
+<div id="rqShiftRow"><label>勤務区分</label><select id="rqShift"></select></div>
 <label for="rqIn">正しい出勤日時</label><input id="rqIn" type="datetime-local" required>
 <label for="rqOut">正しい退勤日時</label><input id="rqOut" type="datetime-local" required>
 <label for="rqReason">理由(必須)</label><textarea id="rqReason" maxlength="200" required></textarea>
