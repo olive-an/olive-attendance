@@ -31,3 +31,13 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .actions{display:flex;gap:8px;margin-top:14px}.actions button{flex:1}
 table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #e1e8e4;padding:6px 4px;text-align:left}
 .hidden{display:none!important}
+
+.busy{position:fixed;inset:0;background:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;z-index:50;padding:24px;text-align:center;touch-action:none}
+.busy-box{max-width:320px;font-size:22px;font-weight:700;line-height:1.7}
+.busy-box .muted{font-size:15px;font-weight:400}
+.spin{width:54px;height:54px;border:6px solid #cfe3da;border-top-color:var(--g);border-radius:50%;margin:0 auto 14px;animation:sp 0.9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.done{background:#dff2e8;border:2px solid var(--g);color:var(--gd);border-radius:16px;padding:16px;margin:10px 0;text-align:center;font-size:24px;font-weight:800;line-height:1.5;white-space:pre-line}
+.done small{display:block;font-size:15px;font-weight:500;color:var(--gd)}
+.done.ng{background:#fde1df;border-color:var(--err);color:var(--err)}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}

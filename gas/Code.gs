@@ -71,6 +71,16 @@ function load(name) {
   return { sh: sh, rows: v.slice(1) };
 }
 
+/** 末尾 n 行だけ読む(行は時系列に追記されるので、直近の記録だけで足りる処理に使う) */
+function loadTail(name, n) {
+  var sh = book().getSheetByName(name);
+  if (!sh) fail('シート「' + name + '」がありません。setup() を実行してください');
+  var last = sh.getLastRow();
+  if (last < 2) return { sh: sh, rows: [], first: 2 };
+  var first = Math.max(2, last - n + 1);
+  return { sh: sh, rows: sh.getRange(first, 1, last - first + 1, sh.getLastColumn()).getValues(), first: first };
+}
+
 function setRow(sh, rowNo, arr) { sh.getRange(rowNo, 1, 1, arr.length).setValues([arr]); }
 
 function setup() {
@@ -107,7 +117,17 @@ function setup() {
   if (!props.getProperty('ADMIN_ID')) props.setProperty('ADMIN_ID', '11'); // 岩久保 博一 (名簿の番号)
 }
 
+function cacheGet(k) { try { return CacheService.getScriptCache().get(k); } catch (x) { return null; } }
+function cachePut(k, v, sec) { try { CacheService.getScriptCache().put(k, v, sec); } catch (x) {} }
+
 function getConf() {
+  var hit = cacheGet('conf');
+  if (hit) return JSON.parse(hit);
+  var conf = readConf();
+  cachePut('conf', JSON.stringify(conf), 300);
+  return conf;
+}
+function readConf() {
   var t = load(SH.CONF), m = {};
   t.rows.forEach(function (r) { if (r[0]) m[r[0]] = r[1]; });
   return {
@@ -127,12 +147,16 @@ function tstr(v) {
 }
 /** 日時を書くセルを先にテキスト書式にして、自動で日付型に変換されないようにする */
 function setText(sh, row, col, val) { sh.getRange(row, col).setNumberFormat('@').setValue(val); }
-function appendRowText(sh, row, textCols) {
-  var r = sh.getLastRow() + 1;
-  textCols.forEach(function (c) { sh.getRange(r, c).setNumberFormat('@'); });
-  sh.getRange(r, 1, 1, row.length).setValues([row]);
+/** 書式(日時などはテキスト、分数は数値)と値を、2回のシート操作でまとめて書く。書いた行番号を返す */
+function appendRowText(sh, row, fmts) {
+  var r = sh.getLastRow() + 1, rg = sh.getRange(r, 1, 1, row.length);
+  rg.setNumberFormats([fmts]);
+  rg.setValues([row]);
+  return r;
 }
-var PUNCH_TIME_COLS = [6, 7, 12, 13], REQ_TIME_COLS = [2, 6, 7, 8, 9, 14];
+var PUNCH_TIME_COLS = [6, 7, 12, 13];
+var PUNCH_FMT = ['@', '@', '@', '@', '@', '@', '@', '0', '0', '@', '@', '@', '@'];
+var REQ_FMT = ['@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@'];
 
 function nowStr() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
 function toDate(s) { return new Date(s.replace(' ', 'T') + '+09:00'); }
@@ -253,57 +277,79 @@ function adminResetPin(req) {
 
 /* ---------- 打刻 ---------- */
 function recFromRow(r, i) {
-  return { row: i + 2, id: r[0], empId: String(r[1]), name: r[2], shift: r[3], site: r[4], inAt: tstr(r[5]), outAt: tstr(r[6]), brk: r[7], work: r[8], state: r[9], note: r[10] };
+  return { row: i + 2, id: r[0], empId: String(r[1]), name: r[2], shift: r[3], site: r[4], inAt: tstr(r[5]), outAt: tstr(r[6]), brk: r[7], work: r[8], state: r[9], note: r[10], reg: tstr(r[11]) };
 }
 function pub(r) { return { id: r.id, empId: r.empId, name: r.name, shift: r.shift, site: r.site, inAt: r.inAt, outAt: r.outAt, brk: r.brk, work: r.work, state: r.state, note: r.note }; }
 function recId() { return 'R' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000); }
 
-function myRecords(empId) {
-  var t = load(SH.PUNCH), list = [];
-  t.rows.forEach(function (r, i) { if (String(r[1]) === empId) list.push(recFromRow(r, i)); });
+var PUNCH_TAIL = 2500; // 直近の約2500行(全員分。当月分は十分に含まれる)
+function myRecords(empId, full) {
+  var t = full ? load(SH.PUNCH) : loadTail(SH.PUNCH, PUNCH_TAIL), first = full ? 2 : t.first, list = [];
+  t.rows.forEach(function (r, i) { if (String(r[1]) === empId) list.push(recFromRow(r, i + first - 2)); });
   return { sh: t.sh, list: list };
+}
+function monthState(list, month) {
+  var open = openRecord(list);
+  return {
+    month: month, now: nowStr(), open: open ? pub(open) : null,
+    records: list.filter(function (r) { return String(r.inAt).slice(0, 7) === month; }).map(pub).reverse()
+  };
 }
 function openRecord(list) {
   for (var i = list.length - 1; i >= 0; i--) if (list[i].state === '勤務中') return list[i];
   return null;
 }
 
+/** 同じ rid の打刻は1回しか記録しない(連打・再送の対策)。2回目以降は1回目の結果をそのまま返す */
 function punch(e, req) {
-  var conf = getConf(), now = nowStr();
+  var rid = String(req.rid || '').slice(0, 64), key = 'p:' + e.id + ':' + rid;
+  if (rid) { var hit = cacheGet(key); if (hit) return JSON.parse(hit); }
+  var res = doPunch(e, req);
+  if (rid) cachePut(key, JSON.stringify(res), 600);
+  return res;
+}
+
+function doPunch(e, req) {
+  var conf = getConf(), now = nowStr(), month = now.slice(0, 7);
   var m = myRecords(e.id), open = openRecord(m.list);
   if (open && minutesBetween(open.inAt, now) > conf.maxHours * 60) {
-    m.sh.getRange(open.row, 10, 1, 1).setValue('打刻漏れ');
+    m.sh.getRange(open.row, 10).setValue('打刻漏れ');
     setText(m.sh, open.row, 13, now);
     open.state = '打刻漏れ';
     if (req.type === 'out') fail('前回の出勤から' + conf.maxHours + '時間以上経っています。修正申請をしてください');
     open = null;
   }
+  var res = { ok: true, at: now, type: req.type };
   if (req.type === 'in') {
     if (open) fail('すでに出勤中です');
     if (SHIFTS.indexOf(req.shift) < 0) fail('勤務区分を選んでください');
     if (conf.sites.indexOf(req.site) < 0) fail('勤務先を選んでください');
     var row = [recId(), e.id, e.name, req.shift, req.site, now, '', '', '', '勤務中', String(req.note || '').slice(0, 100), now, now];
-    appendRowText(m.sh, row, PUNCH_TIME_COLS);
-    return { ok: true, at: now, record: pub(recFromRow(row, 0)) };
-  }
-  if (req.type === 'out') {
+    var rowNo = appendRowText(m.sh, row, PUNCH_FMT);
+    m.list.push(recFromRow(row, rowNo - 2));
+  } else if (req.type === 'out') {
     if (!open) fail('出勤の記録がありません');
     var c = calc(open.inAt, now, open.shift, conf);
-    setText(m.sh, open.row, 7, now);
-    m.sh.getRange(open.row, 8, 1, 3).setValues([[c.brk, c.work, '完了']]);
-    setText(m.sh, open.row, 13, now);
-    return { ok: true, at: now, work: c.work };
+    var rg = m.sh.getRange(open.row, 7, 1, 7);
+    rg.setNumberFormats([['@', '0', '0', '@', '@', '@', '@']]);
+    rg.setValues([[now, c.brk, c.work, '完了', open.note, open.reg, now]]);
+    open.outAt = now; open.brk = c.brk; open.work = c.work; open.state = '完了';
+    res.work = c.work;
+  } else {
+    fail('不明な打刻です');
   }
-  fail('不明な打刻です');
+  var st = monthState(m.list, month);
+  res.month = st.month; res.open = st.open; res.records = st.records;
+  return res;
 }
 
 function status(e, req) {
   var month = /^\d{4}-\d{2}$/.test(req.month || '') ? req.month : nowStr().slice(0, 7);
-  var m = myRecords(e.id), open = openRecord(m.list);
-  var recs = m.list.filter(function (r) { return String(r.inAt).slice(0, 7) === month; }).map(pub).reverse();
-  var rq = load(SH.REQ), reqs = [];
+  var m = myRecords(e.id, month < nowStr().slice(0, 7)); // 過去の月は全件から探す
+  var rq = loadTail(SH.REQ, 500), reqs = [];
   rq.rows.forEach(function (r) { if (String(r[2]) === e.id) reqs.push(reqObj(r)); });
-  return { ok: true, month: month, now: nowStr(), open: open ? pub(open) : null, records: recs, requests: reqs.reverse().slice(0, 30) };
+  var st = monthState(m.list, month);
+  return { ok: true, month: month, now: st.now, open: st.open, records: st.records, requests: reqs.reverse().slice(0, 30) };
 }
 
 /* ---------- 修正申請 ---------- */
@@ -335,7 +381,7 @@ function requestCorrection(e, req) {
     if (String(r[2]) === e.id && r[11] === '申請中' && (recordId ? r[4] === recordId : !r[4] && tstr(r[7]) === newIn)) fail('同じ内容の申請がすでにあります');
   }
   var row = ['Q' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000), now, e.id, e.name, recordId, oldIn, oldOut, newIn, newOut, shift, reason, '申請中', '', '', ''];
-  appendRowText(t.sh, row, REQ_TIME_COLS);
+  appendRowText(t.sh, row, REQ_FMT);
   return { ok: true, request: reqObj(row) };
 }
 
@@ -368,7 +414,7 @@ function adminDecide(admin, req) {
       PUNCH_TIME_COLS.forEach(function (c) { p.sh.getRange(found + 2, c).setNumberFormat('@'); });
       setRow(p.sh, found + 2, cur);
     } else {
-      appendRowText(p.sh, [recId(), q.empId, q.name, q.newShift, '', q.newIn, q.newOut, c.brk, c.work, '修正済', '追加承認 ' + q.id, now, now], PUNCH_TIME_COLS);
+      appendRowText(p.sh, [recId(), q.empId, q.name, q.newShift, '', q.newIn, q.newOut, c.brk, c.work, '修正済', '追加承認 ' + q.id, now, now], PUNCH_FMT);
     }
   }
   t.sh.getRange(idx + 2, 14).setNumberFormat('@');
