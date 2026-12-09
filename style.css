@@ -41,3 +41,5 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
 .done small{display:block;font-size:15px;font-weight:500;color:var(--gd)}
 .done.ng{background:#fde1df;border-color:var(--err);color:var(--err)}
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+
+.mon{border-bottom:1px solid #ddd;padding:6px 0}.mon>summary{cursor:pointer;padding:10px 0;display:flex;justify-content:space-between;gap:8px;align-items:center;list-style-position:inside}.mon .msum{font-size:.85em;color:#555}

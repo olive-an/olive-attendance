@@ -72,23 +72,59 @@ function applyInLock(){
     inLockT=setTimeout(applyInLock,Math.min(left+500,30000));
   }else $('inBtn').textContent='出勤する';
 }
+let histMonths=6,mcache={},openM=new Set();
+const sumText=recs=>{
+  const days=new Set(recs.map(r=>String(r.inAt).slice(0,10))).size;
+  const w=recs.reduce((a,r)=>a+(Number(r.work)||0),0);
+  return recs.length?`${recs.length}件　${days}日　実労働 ${dur(w)}`:'記録なし';
+};
+function recCard(r){
+  const tagCls=r.state==='打刻漏れ'?' warn':'';
+  const d=el('div',{className:'history'});
+  d.append(el('b',{textContent:`${String(r.inAt).slice(5,10).replace('-','/')}　${r.shift}`}),el('span',{className:'tag'+tagCls,textContent:r.state}));
+  d.append(document.createTextNode(`\n出勤：${hm(r.inAt)}　退勤：${hm(r.outAt)}\n勤務先：${r.site||'-'}`+(r.outAt?`　休憩：${r.brk}分　実労働：${dur(r.work)}`:'')));
+  d.append(el('div',{},el('button',{className:'secondary small',textContent:'修正を申請',onclick:()=>openReq(r)})));
+  return d;
+}
+function fillMonth(m,body,sum){
+  const recs=m===month?st.records:mcache[m];
+  body.replaceChildren();
+  if(!recs){body.textContent='読み込み中…';return}
+  sum.textContent=sumText(recs);
+  if(!recs.length)body.textContent='この月の記録はありません';
+  recs.forEach(r=>body.append(recCard(r)));
+}
+function renderHistory(){
+  const h=$('history');h.replaceChildren();
+  for(let i=0;i<histMonths;i++){
+    const m=shiftMonth(month,-i);
+    const det=el('details',{className:'mon'});
+    const sum=el('span',{className:'msum'});
+    const body=el('div');
+    det.append(el('summary',{},el('b',{textContent:m.replace('-','年')+'月'}),sum),body);
+    const known=m===month?st.records:mcache[m];
+    sum.textContent=known?sumText(known):'タップで表示';
+    if(known)fillMonth(m,body,sum);
+    det.open=m===month||openM.has(m);
+    det.addEventListener('toggle',async()=>{
+      if(!det.open){openM.delete(m);return}
+      openM.add(m);
+      if(m===month||mcache[m]){fillMonth(m,body,sum);return}
+      fillMonth(m,body,sum);
+      try{const j=await api('status',{month:m});mcache[m]=j.records;fillMonth(m,body,sum)}
+      catch(e){if(!e.handled)body.textContent=e.message}
+    });
+    h.append(det);
+  }
+  if(histMonths<36)h.append(el('button',{className:'secondary small',textContent:'さらに前の月を見る',onclick:()=>{histMonths+=6;renderHistory()}}));
+}
 function render(){
   {
     const o=st.open;
     $('state').textContent=o?'勤務中':'勤務前';
     $('inForm').classList.toggle('hidden',!!o);
     $('outBtn').disabled=!o;applyInLock();
-    $('monthLabel').textContent=month.replace('-','年')+'月';
-    const h=$('history');h.replaceChildren();
-    if(!st.records.length)h.textContent='この月の記録はありません';
-    for(const r of st.records){
-      const tagCls=r.state==='打刻漏れ'?' warn':'';
-      const d=el('div',{className:'history'});
-      d.append(el('b',{textContent:`${String(r.inAt).slice(5,10).replace('-','/')}　${r.shift}`}),el('span',{className:'tag'+tagCls,textContent:r.state}));
-      d.append(document.createTextNode(`\n出勤：${hm(r.inAt)}　退勤：${hm(r.outAt)}\n勤務先：${r.site||'-'}`+(r.outAt?`　休憩：${r.brk}分　実労働：${dur(r.work)}`:'')));
-      d.append(el('div',{},el('button',{className:'secondary small',textContent:'修正を申請',onclick:()=>openReq(r)})));
-      h.append(d);
-    }
+    renderHistory();
     const q=$('myReqs');q.replaceChildren();
     if(!st.requests.length)q.textContent='申請はありません';
     for(const r of st.requests){
@@ -145,8 +181,6 @@ async function doPunch(type){
     showDone('記録できていません',(e.message||'')+'\n電波を確認して、もう一度押してください',true);
   }finally{punching=false}
 }
-$('prev').onclick=()=>{month=shiftMonth(month,-1);refresh()};
-$('next').onclick=()=>{month=shiftMonth(month,1);refresh()};
 
 /* ---- 修正申請 ---- */
 const toLocal=s=>s?String(s).slice(0,16).replace(' ','T'):'';
@@ -162,7 +196,7 @@ $('reqForm').onsubmit=async ev=>{
   ev.preventDefault();say('rqMsg','送信中…');
   try{
     await api('requestCorrection',{recordId:editRec&&editRec.id,newIn:$('rqIn').value,newOut:$('rqOut').value,shift:$('rqShift').value,reason:$('rqReason').value});
-    $('reqDlg').close();await refresh();say('msg','修正を申請しました。岩久保の承認をお待ちください','ok');
+    $('reqDlg').close();mcache={};await refresh();say('msg','修正を申請しました。岩久保の承認をお待ちください','ok');
   }catch(e){if(!e.handled)say('rqMsg',e.message,'err')}
 };
 
