@@ -57,7 +57,7 @@ async function refresh(){
   catch(e){if(!e.handled)say('msg',e.message,'err')}
 }
 // 退勤の直後は誤って出勤を押さないよう、数分だけ「出勤する」を止める
-const INLOCK_MIN=3;let inLockT=null;
+const INLOCK_MIN=1;let inLockT=null;
 function applyInLock(){
   clearTimeout(inLockT);
   let left=0;
