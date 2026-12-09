@@ -37,6 +37,7 @@ $('loginBtn').onclick=async()=>{
   }catch(e){if(!e.handled)say('loginMsg',e.message,'err')}finally{busy([b],false)}
 };
 $('pin').addEventListener('keydown',e=>{if(e.key==='Enter')$('loginBtn').click()});
+$('logoutTop').onclick=()=>{if(confirm('ログアウトしますか？'))logout()};
 $('logout').onclick=()=>{$('menuDlg').dataset.force='';$('menuDlg').close();logout()};
 
 function start(){
