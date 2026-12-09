@@ -241,6 +241,13 @@ async function adminRefresh(){
     $('amonthLabel').textContent=amonth.replace('-','年')+'月';
     const by={};
     for(const r of mo.records){const k=r.empId;(by[k]=by[k]||{name:r.name,days:0,work:0,open:0});by[k].days++;by[k].work+=Number(r.work)||0;if(r.state==='勤務中'||r.state==='打刻漏れ')by[k].open++}
+    // 要確認の一覧: 打刻漏れ、または出勤から24時間以上たっても退勤がない記録
+    const nowMs=Date.now(),warn=mo.records.filter(r=>r.state==='打刻漏れ'||(r.state==='勤務中'&&nowMs-new Date(String(r.inAt).replace(' ','T')+'+09:00').getTime()>24*3600000));
+    const wl=$('warnList');wl.replaceChildren();
+    if(!warn.length)wl.textContent='要確認の記録はありません';
+    else{const wt=el('table');wt.append(el('tr',{},el('th',{textContent:'氏名'}),el('th',{textContent:'出勤'}),el('th',{textContent:'区分'}),el('th',{textContent:'状態'})));
+      warn.forEach(r=>wt.append(el('tr',{},el('td',{textContent:r.name}),el('td',{textContent:hm(r.inAt)}),el('td',{textContent:r.shift}),el('td',{textContent:r.state==='勤務中'?'退勤なし':r.state}))));
+      wl.append(wt)}
     const tb=el('table');tb.append(el('tr',{},el('th',{textContent:'氏名'}),el('th',{textContent:'回数'}),el('th',{textContent:'実労働'}),el('th',{textContent:'要確認'})));
     Object.values(by).forEach(v=>tb.append(el('tr',{},el('td',{textContent:v.name}),el('td',{textContent:v.days}),el('td',{textContent:dur(v.work)}),el('td',{textContent:v.open?v.open+'件':''}))));
     $('summary').replaceChildren(Object.keys(by).length?tb:'この月の記録はありません');
