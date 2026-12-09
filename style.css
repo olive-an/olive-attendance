@@ -43,3 +43,5 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
 @media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
 
 .mon{border-bottom:1px solid #ddd;padding:6px 0}.mon>summary{cursor:pointer;padding:10px 0;display:flex;justify-content:space-between;gap:8px;align-items:center;list-style-position:inside}.mon .msum{font-size:.85em;color:#555}
+
+@media (min-width:768px){.app{max-width:760px;padding-left:32px;padding-right:32px}}
