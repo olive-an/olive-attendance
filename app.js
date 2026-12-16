@@ -289,34 +289,4 @@ try{S=JSON.parse(store.get(SKEY)||'null')}catch(e){S=null}
 if(S&&S.token)start();else{show('login');$('empId').value=''}
 store.del(EKEY);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
-
-/* ---- 最新版への自動更新（アイコンから開いたとき・裏から戻ったとき、新しい版があれば読み込み直す） ---- */
-const VERKEY='olive_att_reloaded_ver';
-const myVer=(document.querySelector('meta[name="app-ver"]')||{}).content||'';
-let lastChk=0;
-if($('verLabel'))$('verLabel').textContent=myVer?'版 '+myVer:'';
-function busyNow(){return !$('busy').classList.contains('hidden')||!!document.querySelector('dialog[open]')||['empId','pin','oldPin','newPin','rqReason','decComment'].some(id=>$(id)&&$(id).value)}
-async function checkNewVersion(){
-  const now=Date.now();
-  if(!myVer||document.visibilityState!=='visible'||navigator.onLine===false||now-lastChk<30000)return;
-  lastChk=now;
-  try{
-    const r=await fetch('./index.html?chk='+now,{cache:'no-store'});
-    if(!r.ok)return;
-    const m=/<meta name="app-ver" content="([^"]*)"/.exec(await r.text());
-    const latest=m&&m[1];
-    if(!latest||latest===myVer)return;
-    if(busyNow()){lastChk=0;return}            // 入力中・通信中は読み込み直さない（次の機会に）
-    let tried='';try{tried=sessionStorage.getItem(VERKEY)||''}catch(e){}
-    if(tried===latest)return;                   // 同じ版で読み込み直しを繰り返さない
-    try{sessionStorage.setItem(VERKEY,latest)}catch(e){}
-    try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg)await reg.update()}catch(e){}
-    location.reload();
-  }catch(e){}
-}
-document.addEventListener('visibilitychange',checkNewVersion);
-window.addEventListener('pageshow',checkNewVersion);
-window.addEventListener('focus',checkNewVersion);
-setInterval(checkNewVersion,10*60*1000);
-checkNewVersion();
 })();
