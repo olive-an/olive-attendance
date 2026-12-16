@@ -294,6 +294,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catc
 const VERKEY='olive_att_reloaded_ver';
 const myVer=(document.querySelector('meta[name="app-ver"]')||{}).content||'';
 let lastChk=0;
+if($('verLabel'))$('verLabel').textContent=myVer?'版 '+myVer:'';
 function busyNow(){return !$('busy').classList.contains('hidden')||!!document.querySelector('dialog[open]')||['empId','pin','oldPin','newPin','rqReason','decComment'].some(id=>$(id)&&$(id).value)}
 async function checkNewVersion(){
   const now=Date.now();
