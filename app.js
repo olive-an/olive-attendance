@@ -2,7 +2,8 @@
 const $=id=>document.getElementById(id);
 const API=window.OLIVE_API_URL||'';
 const SKEY='olive_att_session_v2',EKEY='olive_att_empid';
-let S=null,month=null,amonth=null,st=null,shift='日勤',decReq=null,editRec=null;
+const SIMPLE=!!window.OLIVE_SIMPLE,SITE=window.OLIVE_SIMPLE_SITE||'本部';
+let S=null,month=null,amonth=null,st=null,shift=SIMPLE?'通常':'日勤',decReq=null,editRec=null;
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
 const jst=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date());
@@ -45,8 +46,10 @@ function start(){
   $('tabs').classList.toggle('hidden',!S.user.admin);
   $('site').replaceChildren(...S.conf.sites.map(s=>el('option',{value:s,textContent:s})));
   const last=store.get('olive_att_site_'+S.user.id);if(last&&S.conf.sites.includes(last))$('site').value=last;
-  $('rqShift').replaceChildren(...S.conf.shifts.map(s=>el('option',{value:s,textContent:s})));
-  $('shiftSeg').replaceChildren(...S.conf.shifts.map(s=>el('button',{type:'button',textContent:s,onclick:()=>{shift=s;paintShift()}})));
+  const shiftList=SIMPLE?['通常']:S.conf.shifts.filter(s=>s!=='通常');
+  $('pickRow').classList.toggle('hidden',SIMPLE);$('rqShiftRow').classList.toggle('hidden',SIMPLE);
+  $('rqShift').replaceChildren(...shiftList.map(s=>el('option',{value:s,textContent:s})));
+  $('shiftSeg').replaceChildren(...shiftList.map(s=>el('button',{type:'button',textContent:s,onclick:()=>{shift=s;paintShift()}})));
   paintShift();month=jst().slice(0,7);amonth=month;showTab('punch');
   if(S.user.mustChange)openMenu(true);
 }
@@ -152,16 +155,17 @@ function showDone(text,sub,ng){
   d.scrollIntoView({block:'nearest'});
   clearTimeout(showDone.t);if(!ng)showDone.t=setTimeout(()=>d.classList.add('hidden'),15000);
 }
+const siteVal=()=>SIMPLE?SITE:$('site').value;
 async function doPunch(type){
   if(punching)return;
   const label=type==='in'?'出勤':'退勤';
-  const extra=type==='in'?`\n${shift}／${$('site').value}`:'';
+  const extra=type==='in'&&!SIMPLE?`\n${shift}／${$('site').value}`:'';
   if(!confirm(label+'を記録しますか？'+extra))return;
   punching=true;showBusy(label+'を記録しています…');say('msg','');$('done').classList.add('hidden');
   const rid=newRid();
   try{
-    if(type==='in')store.set('olive_att_site_'+S.user.id,$('site').value);
-    const j=await api('punch',{type,shift,site:$('site').value,rid});
+    if(type==='in'&&!SIMPLE)store.set('olive_att_site_'+S.user.id,$('site').value);
+    const j=await api('punch',{type,shift,site:siteVal(),rid});
     month=j.month;st={...(st||{requests:[]}),month:j.month,open:j.open,records:j.records};render();
     hideBusy();
     showDone('✓ '+label+'を記録しました',j.at.slice(0,10).replace(/-/g,'/')+' '+j.at.slice(11,16));
@@ -172,7 +176,7 @@ async function doPunch(type){
     if(e.network){
       showBusy('記録されたか確認しています…');
       try{
-        const j=await api('punch',{type,shift,site:$('site').value,rid,timeoutMs:30000});
+        const j=await api('punch',{type,shift,site:siteVal(),rid,timeoutMs:30000});
         month=j.month;st={...(st||{requests:[]}),month:j.month,open:j.open,records:j.records};render();
         hideBusy();showDone('✓ '+label+'を記録しました',j.at.slice(0,10).replace(/-/g,'/')+' '+j.at.slice(11,16));
         punching=false;return;
@@ -188,7 +192,7 @@ const toLocal=s=>s?String(s).slice(0,16).replace(' ','T'):'';
 function openReq(r){
   editRec=r||null;say('rqMsg','');
   $('reqTarget').textContent=r?`対象：${hm(r.inAt)}　${r.shift}`:'打刻をし忘れた日の勤務を追加します';
-  $('rqShift').value=r?r.shift:shift;$('rqIn').value=toLocal(r&&r.inAt);$('rqOut').value=toLocal(r&&r.outAt);$('rqReason').value='';
+  $('rqShift').value=SIMPLE?'通常':(r?r.shift:shift);if(!$('rqShift').value)$('rqShift').selectedIndex=0;$('rqIn').value=toLocal(r&&r.inAt);$('rqOut').value=toLocal(r&&r.outAt);$('rqReason').value='';
   $('reqDlg').showModal();
 }
 $('addReq').onclick=()=>openReq(null);
