@@ -27,7 +27,7 @@ async function api(action,data){
 function busy(btns,on){btns.forEach(b=>b.disabled=on)}
 
 /* ---- ログイン ---- */
-function logout(msg){S=null;store.del(SKEY);show('login');$('pin').value='';$('empId').value='';say('loginMsg',msg||'','err')}
+function logout(msg){S=null;memoHide=false;store.del(SKEY);show('login');$('pin').value='';$('empId').value='';say('loginMsg',msg||'','err')}
 $('loginBtn').onclick=async()=>{
   const b=$('loginBtn');busy([b],true);say('loginMsg','');
   try{
@@ -125,7 +125,15 @@ function renderHistory(){
 function render(){
   {
     const o=st.open;
-    $('state').textContent=o?'勤務中':'勤務前';
+    const today=jst().slice(0,10),last=(st.records||[]).filter(r=>r.outAt&&String(r.outAt).slice(0,10)===today).map(r=>String(r.outAt)).sort().pop();
+    $('state').textContent=o?'勤務中':last?'退勤しました':'まだ出勤していません';
+    $('stcard').className='stcard '+(o?'on':last?'off':'');
+    const oh=o?(Date.now()-new Date(String(o.inAt).replace(' ','T')+'+09:00').getTime())/36e5:0;
+    $('stsub').textContent=o?(oh>16?`${hm(o.inAt)} に出勤したままです。退勤を押し忘れていたら「打刻漏れ・修正を申請する」から直してください`:`${hm(o.inAt)} に出勤しました`):last?`${hm(last)} に退勤しました`:'仕事を始めるときに「出勤する」を押してください';
+    $('stsub').classList.toggle('warnT',!!o&&oh>16);
+    // いま押すボタンだけを大きく出す（二重に押さないように）
+    $('inBtn').classList.toggle('hidden',!!o);$('outBtn').classList.toggle('hidden',!o);
+    memoBox();
     $('inForm').classList.toggle('hidden',!!o);
     $('outBtn').disabled=!o;applyInLock();
     renderHistory();
@@ -190,6 +198,7 @@ async function doPunch(type){
 /* ---- 修正申請 ---- */
 const toLocal=s=>s?String(s).slice(0,16).replace(' ','T'):'';
 function openReq(r){
+  memoUse=[];
   editRec=r||null;say('rqMsg','');
   $('reqTarget').textContent=r?`対象：${hm(r.inAt)}　${r.shift}`:'打刻をし忘れた日の勤務を追加します';
   $('rqShift').value=SIMPLE?'通常':(r?r.shift:shift);if(!$('rqShift').value)$('rqShift').selectedIndex=0;$('rqIn').value=toLocal(r&&r.inAt);$('rqOut').value=toLocal(r&&r.outAt);$('rqReason').value='';
@@ -201,9 +210,38 @@ $('reqForm').onsubmit=async ev=>{
   ev.preventDefault();say('rqMsg','送信中…');
   try{
     await api('requestCorrection',{recordId:editRec&&editRec.id,newIn:$('rqIn').value,newOut:$('rqOut').value,shift:$('rqShift').value,reason:$('rqReason').value});
+    if(memoUse.length){memoSave(memos().filter(m=>!memoUse.includes(m.t)));memoUse=[]}
     $('reqDlg').close();mcache={};await refresh();say('msg','修正を申請しました。岩久保の承認をお待ちください','ok');
   }catch(e){if(!e.handled)say('rqMsg',e.message,'err')}
 };
+
+/* ---- PINを忘れたとき：時刻をこの端末に残し、ログイン後に「打刻漏れの申請」へ入れる ----
+   サーバーには送りません（本人の確認ができないため）。名前や番号も残しません */
+const MEMO='olive_att_memo';
+const memos=()=>{try{return(JSON.parse(store.get(MEMO)||'[]')||[]).filter(m=>Date.now()-m.t<14*864e5)}catch(e){return[]}};
+const memoSave=a=>a.length?store.set(MEMO,JSON.stringify(a.slice(-10))):store.del(MEMO);
+const memoTxt=m=>`${m.k}　${m.at.slice(5,16).replace('-','/')}`;
+function memoList(){
+  const a=memos(),b=$('memoList');b.replaceChildren();if(!a.length)return;
+  b.append(el('h2',{textContent:'この端末に残した時刻'}));
+  a.forEach((m,i)=>b.append(el('div',{className:'memo'},el('b',{textContent:memoTxt(m)}),el('button',{type:'button',className:'secondary small',textContent:'消す',onclick:()=>{const x=memos();x.splice(i,1);memoSave(x);memoList()}}))));
+}
+$('forgotBtn').onclick=()=>{memoList();$('fgtDlg').showModal()};$('fgtClose').onclick=()=>$('fgtDlg').close();
+$('fgtDlg').querySelectorAll('[data-memo]').forEach(b=>b.onclick=()=>{
+  const a=memos(),k=b.dataset.memo,l=a[a.length-1];
+  if(l&&l.k===k&&Date.now()-l.t<6e4)return;               // 続けて押しても1つだけ
+  a.push({k,at:jst(),t:Date.now()});memoSave(a);
+  if(!memos().some(m=>m.t===a[a.length-1].t)){say('loginMsg','この端末には残せませんでした。時刻を紙に書いてください','err');$('fgtDlg').close();return}
+  memoList();$('memoList').scrollIntoView({block:'nearest'});
+});
+function memoBox(){
+  const a=memos(),b=$('memoBox');b.classList.toggle('hidden',!a.length||memoHide);b.replaceChildren();if(!a.length||memoHide)return;
+  b.append(el('b',{textContent:'PINなしで残した時刻があります'}),...a.map(m=>el('div',{textContent:memoTxt(m)})));
+  const i=a.find(m=>m.k==='出勤'),o=a.find(m=>m.k==='退勤'&&(!i||m.t>i.t));
+  b.append(el('button',{className:'button',type:'button',textContent:'この時刻で申請する',onclick:()=>{openReq(null);if(i)$('rqIn').value=toLocal(i.at);if(o)$('rqOut').value=toLocal(o.at);$('rqReason').value='PINを忘れたため、端末に残した時刻';memoUse=[i,o].filter(Boolean).map(m=>m.t)}}),
+    el('button',{className:'secondary wide',type:'button',textContent:'自分の記録ではない',onclick:()=>{memoHide=true;memoBox()}}));
+}
+let memoUse=[],memoHide=false;   // 共用の端末で、ほかの人の控えを消してしまわないように、隠すだけにする
 
 /* ---- 設定(PIN) ---- */
 function openMenu(force){

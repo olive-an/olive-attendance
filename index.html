@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="app-ver" content="2026-12-16b"><meta name="theme-color" content="#126a56"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="おりーぶ庵 勤怠"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><title>おりーぶ庵 打刻管理</title><link rel="stylesheet" href="./style.css"></head><body>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="app-ver" content="2026-12-24a"><meta name="theme-color" content="#126a56"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="おりーぶ庵 勤怠"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><title>おりーぶ庵 打刻管理</title><link rel="stylesheet" href="./style.css"></head><body>
 <main class="app">
 <small>おりーぶ庵株式会社　｜　打刻管理 Ver.2</small>
 
@@ -8,7 +8,8 @@
 <label for="pin">PIN(数字6桁)</label><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off">
 <button class="button" id="loginBtn">ログイン</button>
 <p class="notice" id="loginMsg" role="alert"></p>
-<p class="muted">従業員番号とPINは管理者(岩久保)からお渡しします。</p>
+<button class="secondary wide" id="forgotBtn">PINを忘れた・入れない</button>
+<p class="muted">一度ログインすると、この端末では14日間そのまま使えます。従業員番号とPINは管理者(岩久保)からお渡しします。</p>
 </section>
 
 <section id="main" class="hidden">
@@ -17,7 +18,8 @@
 
 <div id="punchView">
 <div id="clock"></div>
-<div class="status" id="state">…</div>
+<div class="stcard" id="stcard"><div class="status" id="state">確認しています</div><div id="stsub"></div></div>
+<div id="memoBox" class="hidden"></div>
 <div id="inForm">
 <div id="pickRow"><label>勤務区分</label><div class="seg" id="shiftSeg"></div>
 <label for="site">勤務先</label><select id="site"></select></div>
@@ -59,6 +61,13 @@
 <p class="notice err" id="rqMsg"></p>
 <div class="actions"><button type="button" class="secondary" id="rqCancel">閉じる</button><button type="submit" class="button" style="margin:0;padding:12px;font-size:17px">申請する</button></div>
 </form></dialog>
+
+<dialog id="fgtDlg"><h2 style="margin-top:0">PINを忘れたとき</h2>
+<ol class="fgt"><li>下のボタンで、いまの時刻をこの端末に残す</li><li>そのまま勤務に入る</li><li>岩久保に連絡して、新しいPINをもらう</li><li>ログインすると、残した時刻で打刻の申請ができる</li></ol>
+<div class="fgtBtns"><button type="button" class="button" data-memo="出勤">出勤の時刻を残す</button><button type="button" class="button out" data-memo="退勤">退勤の時刻を残す</button></div>
+<div id="memoList"></div>
+<p class="muted">これは端末の中の控えです。申請して承認されるまで、打刻にはなりません。PINを5回間違えたときは、15分待つと入れるようになります。</p>
+<div class="actions"><button type="button" class="secondary" id="fgtClose">閉じる</button></div></dialog>
 
 <dialog id="decDlg"><form method="dialog" id="decForm">
 <h2 style="margin-top:0">申請の判断</h2><div id="decBody" class="history" style="border:0"></div>
