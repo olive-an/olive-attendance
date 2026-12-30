@@ -38,7 +38,12 @@ $('loginBtn').onclick=async()=>{
   }catch(e){if(!e.handled)say('loginMsg',e.message,'err')}finally{busy([b],false)}
 };
 $('pin').addEventListener('keydown',e=>{if(e.key==='Enter')$('loginBtn').click()});
-$('logoutTop').onclick=()=>{if(confirm('ログアウトしますか？'))logout()};
+$('logoutTop').onclick=$('logoutBig').onclick=()=>{if(confirm('ログアウトしますか？'))logout()};
+// 簡単モード: 出勤・退勤・ログアウトだけを出す(打刻し忘れの申請は小さく残す)
+if(SIMPLE){
+  ['logoutTop','menuBtn','historyBox','reqsBox'].forEach(id=>$(id).classList.add('hidden'));
+  $('addReq').className='linklike';$('addReq').textContent='打刻し忘れた時はこちら';
+}else $('logoutBig').classList.add('hidden');
 $('logout').onclick=()=>{$('menuDlg').dataset.force='';$('menuDlg').close();logout()};
 
 function start(){
@@ -156,19 +161,32 @@ function showDone(text,sub,ng){
   clearTimeout(showDone.t);if(!ng)showDone.t=setTimeout(()=>d.classList.add('hidden'),15000);
 }
 const siteVal=()=>SIMPLE?SITE:$('site').value;
+// 打刻する瞬間の位置を1回だけ取る。取れなくても打刻は止めない(管理画面に「位置なし」と出る)
+function getLoc(){
+  return new Promise(res=>{
+    if(!navigator.geolocation)return res(null);
+    const t=setTimeout(()=>res(null),12000);
+    navigator.geolocation.getCurrentPosition(
+      p=>{clearTimeout(t);res({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy})},
+      ()=>{clearTimeout(t);res(null)},
+      {enableHighAccuracy:true,timeout:10000,maximumAge:30000});
+  });
+}
+const doneSub=j=>j.at.slice(0,10).replace(/-/g,'/')+' '+j.at.slice(11,16)+(j.place?'\n場所：'+j.place:'');
 async function doPunch(type){
   if(punching)return;
   const label=type==='in'?'出勤':'退勤';
   const extra=type==='in'&&!SIMPLE?`\n${shift}／${$('site').value}`:'';
   if(!confirm(label+'を記録しますか？'+extra))return;
-  punching=true;showBusy(label+'を記録しています…');say('msg','');$('done').classList.add('hidden');
-  const rid=newRid();
+  punching=true;showBusy('場所を確認しています…');say('msg','');$('done').classList.add('hidden');
+  const rid=newRid(),loc=await getLoc();
+  hideBusy();showBusy(label+'を記録しています…');
   try{
     if(type==='in'&&!SIMPLE)store.set('olive_att_site_'+S.user.id,$('site').value);
-    const j=await api('punch',{type,shift,site:siteVal(),rid});
+    const j=await api('punch',{type,shift,site:siteVal(),rid,loc});
     month=j.month;st={...(st||{requests:[]}),month:j.month,open:j.open,records:j.records};render();
     hideBusy();
-    showDone('✓ '+label+'を記録しました',j.at.slice(0,10).replace(/-/g,'/')+' '+j.at.slice(11,16));
+    showDone('✓ '+label+'を記録しました',doneSub(j));
     if(navigator.vibrate)navigator.vibrate(60);
   }catch(e){
     if(e.handled){hideBusy();return}
@@ -176,9 +194,9 @@ async function doPunch(type){
     if(e.network){
       showBusy('記録されたか確認しています…');
       try{
-        const j=await api('punch',{type,shift,site:siteVal(),rid,timeoutMs:30000});
+        const j=await api('punch',{type,shift,site:siteVal(),rid,loc,timeoutMs:30000});
         month=j.month;st={...(st||{requests:[]}),month:j.month,open:j.open,records:j.records};render();
-        hideBusy();showDone('✓ '+label+'を記録しました',j.at.slice(0,10).replace(/-/g,'/')+' '+j.at.slice(11,16));
+        hideBusy();showDone('✓ '+label+'を記録しました',doneSub(j));
         punching=false;return;
       }catch(e2){if(e2.handled){hideBusy();punching=false;return}}
     }
@@ -230,11 +248,29 @@ function showTab(t){
 }
 $('tabPunch').onclick=()=>showTab('punch');$('tabAdmin').onclick=()=>showTab('admin');
 let adminData=null;
+// 誰が・いつ・どこで
+function placeNode(name,lat,lng){
+  const n=el('span',{textContent:name||'記録なし'});
+  return lat&&lng?el('span',{},n,' ',el('a',{href:`https://www.google.com/maps?q=${encodeURIComponent(lat+','+lng)}`,target:'_blank',rel:'noopener noreferrer',textContent:'地図'})):n;
+}
+function renderPunchList(records){
+  const box=$('punchList');box.replaceChildren();
+  if(!records.length){box.textContent='この月の記録はありません';return}
+  const rows=[...records].sort((a,b)=>String(b.inAt).localeCompare(String(a.inAt)));
+  for(const r of rows){
+    const d=el('div',{className:'history punch'});
+    d.append(el('b',{textContent:r.name}),
+      el('div',{},`出勤 ${hm(r.inAt)}　`,placeNode(r.site,r.inLat,r.inLng)),
+      el('div',{},r.outAt?`退勤 ${hm(r.outAt)}　`:'退勤 まだ',r.outAt?placeNode(r.outSite,r.outLat,r.outLng):''));
+    box.append(d);
+  }
+}
 async function adminRefresh(){
   if(!S.user.admin)return;
   try{
     const [rq,mo]=await Promise.all([api('adminRequests',{state:'申請中'}),api('adminMonth',{month:amonth})]);
     adminData=mo;
+    renderPunchList(mo.records);
     const p=$('pending');p.replaceChildren();
     if(!rq.requests.length)p.textContent='承認待ちはありません';
     for(const r of rq.requests){
@@ -281,7 +317,7 @@ $('resetBtn').onclick=async()=>{
 };
 $('csv').onclick=()=>{
   if(!adminData)return;
-  const rows=[['従業員ID','氏名','勤務区分','勤務先','出勤','退勤','休憩分','実労働分','状態'],...adminData.records.map(r=>[r.empId,r.name,r.shift,r.site,r.inAt,r.outAt,r.brk,r.work,r.state])];
+  const rows=[['従業員ID','氏名','勤務区分','勤務先','出勤','退勤','休憩分','実労働分','状態','退勤場所'],...adminData.records.map(r=>[r.empId,r.name,r.shift,r.site,r.inAt,r.outAt,r.brk,r.work,r.state,r.outSite||''])];
   const csv='﻿'+rows.map(r=>r.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
   const a=el('a',{href:URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),download:`打刻_${amonth}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
