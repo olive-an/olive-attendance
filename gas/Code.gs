@@ -55,6 +55,7 @@ function route(req) {
   switch (req.action) {
     case 'status': return status(emp, req);
     case 'punch': return withLock(function () { return punch(emp, req); });
+    case 'adminClose': requireAdmin(emp); return withLock(function () { return adminClose(req); });
     case 'adminEdit': requireAdmin(emp); return withLock(function () { return adminEdit(emp, req); });
     case 'changePin': return changePin(emp, req);
     case 'requestCorrection': return withLock(function () { return requestCorrection(emp, req); });
@@ -279,7 +280,8 @@ function authenticate(token) {
   if (!e || !e.active || String(e.hash).slice(0, 8) !== p[2]) bad();
   return e;
 }
-function isAdmin(e) { return e.id === String(PropertiesService.getScriptProperties().getProperty('ADMIN_ID')); }
+/** ADMIN_ID はカンマ区切りで複数指定できる(主担当,予備) */
+function isAdmin(e) { return String(PropertiesService.getScriptProperties().getProperty('ADMIN_ID') || '').split(/[,、]/).map(function (s) { return s.trim(); }).indexOf(e.id) >= 0; }
 function requireAdmin(e) { if (!isAdmin(e)) fail('管理者のみ操作できます'); }
 
 function login(req) {
@@ -484,6 +486,7 @@ function adminDecide(admin, req) {
   var q = reqObj(t.rows[idx]);
   if (q.state !== '申請中') fail('この申請はすでに処理済みです');
   var now = nowStr();
+  if (decision === '承認') { checkOpenMonth(q.oldIn); checkOpenMonth(q.newIn); }
   if (decision === '承認') applyCorrection(q, now, '修正承認', '追加承認');
   t.sh.getRange(idx + 2, 14).setNumberFormat('@');
   t.sh.getRange(idx + 2, 12, 1, 4).setValues([[decision === '承認' ? '承認' : '却下', admin.name, now, comment]]);
@@ -527,10 +530,52 @@ function adminEdit(admin, req) {
     if (!emp) fail('従業員が見つかりません');
     name = emp.name;
   }
+  checkOpenMonth(oldIn); checkOpenMonth(newIn);
   var id = 'Q' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000);
   applyCorrection({ id: id, recordId: recordId, empId: empId, name: name, newShift: shift, newIn: newIn, newOut: newOut }, now, '管理者修正', '管理者追加');
   appendRowText(load(SH.REQ).sh, [id, now, empId, name, recordId, oldIn, oldOut, newIn, newOut, shift, reason, '承認', admin.name, now, '管理者が直接修正'], REQ_FMT);
   return { ok: true };
+}
+
+/* ---------- 月の締め ---------- */
+function closedThrough() { return PropertiesService.getScriptProperties().getProperty('CLOSED_THROUGH') || ''; }
+function checkOpenMonth(at) {
+  if (at && closedThrough() && String(at).slice(0, 7) <= closedThrough()) fail(closedThrough().replace('-', '年') + '月までは締めています。直す場合は締めを戻してください');
+}
+/** month までを締める(その月以前の打刻は直せない)。undo で1か月戻す */
+function adminClose(req) {
+  var month = String(req.month || ''), props = PropertiesService.getScriptProperties();
+  if (!/^\d{4}-\d{2}$/.test(month)) fail('月の指定が正しくありません');
+  if (req.undo) {
+    var y = Number(month.slice(0, 4)), m = Number(month.slice(5)) - 1;
+    if (m < 1) { m = 12; y--; }
+    props.setProperty('CLOSED_THROUGH', y + '-' + ('0' + m).slice(-2));
+  } else {
+    if (month >= nowStr().slice(0, 7)) fail('締められるのは、先月までです');
+    if (month > closedThrough()) props.setProperty('CLOSED_THROUGH', month);
+  }
+  return { ok: true, closed: closedThrough() };
+}
+
+/* ---------- 控え(バックアップ) ---------- */
+var BACKUP_KEEP = 30;
+/** スプレッドシートの写しを作る。初期PINの一覧は写しに残さない。古い写しは30個を超えた分をごみ箱へ */
+function backup() {
+  var id = book().getId(), name = '打刻の控え_';
+  var copy = DriveApp.getFileById(id).makeCopy(name + Utilities.formatDate(new Date(), TZ, 'yyyyMMdd_HHmm'));
+  var c = SpreadsheetApp.openById(copy.getId()), pin = c.getSheetByName(SH.PIN);
+  if (pin) c.deleteSheet(pin);
+  var props = PropertiesService.getScriptProperties();
+  var ids = String(props.getProperty('BACKUPS') || '').split(',').filter(String);
+  ids.push(copy.getId());
+  while (ids.length > BACKUP_KEEP) { try { DriveApp.getFileById(ids.shift()).setTrashed(true); } catch (x) {} }
+  props.setProperty('BACKUPS', ids.join(','));
+}
+/** 1回実行すると、毎日午前3時台に控えを作る */
+function startDailyBackup() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'backup') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('backup').timeBased().everyDays(1).atHour(3).inTimezone(TZ).create();
+  backup();
 }
 
 /* ---------- 管理者 ---------- */
@@ -542,5 +587,5 @@ function adminMonth(req) {
     var e = empFromRow(r, i);
     return { id: e.id, name: e.name, type: e.type, site: e.site, active: e.active, pinSet: !!e.hash, mustChange: e.mustChange };
   });
-  return { ok: true, month: month, records: recs.reverse(), employees: emps };
+  return { ok: true, month: month, records: recs.reverse(), employees: emps, closed: closedThrough() };
 }
