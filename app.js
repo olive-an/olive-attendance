@@ -322,6 +322,13 @@ $('csv').onclick=()=>{
   const a=el('a',{href:URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),download:`打刻_${amonth}.csv`});a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
 
+/* ---- 更新ボタン(画面と記録を読み直す) ---- */
+$('reloadBtn').onclick=async()=>{
+  $('reloadBtn').disabled=true;$('reloadBtn').textContent='更新しています…';
+  try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg)await reg.update()}catch(e){}
+  location.reload();
+};
+
 /* ---- 起動 ---- */
 setInterval(()=>{$('clock').textContent=jst()},1000);$('clock').textContent=jst();
 if(!API)$('config-warn').hidden=false;
