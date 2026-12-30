@@ -308,6 +308,9 @@ function changePin(e, req) {
   if (req.newPin === req.oldPin) fail('現在と同じPINは使えません');
   var salt = Utilities.getUuid();
   e.sh.getRange(e.row, 7, 1, 3).setValues([[hashPin(req.newPin, salt), salt, false]]);
+  // 本人がPINを変えた日時を残す(PINそのものは書かない)
+  e.sh.getRange(1, 13).setValue('PIN変更日時');
+  setText(e.sh, e.row, 13, nowStr());
   var fresh = findEmp(e.id);
   return { ok: true, token: makeToken(fresh) };
 }

@@ -224,7 +224,9 @@ $('adminAdd').onclick=()=>{
 };
 $('rqCancel').onclick=()=>$('reqDlg').close();
 $('reqForm').onsubmit=async ev=>{
-  ev.preventDefault();say('rqMsg','送信中…');
+  ev.preventDefault();
+  if($('rqSubmit').disabled)return; // 連打で二重に保存しない
+  $('rqSubmit').disabled=true;say('rqMsg','送信中…');
   try{
     if(adminEditing){
       await api('adminEdit',{recordId:editRec&&editRec.id,empId:$('rqEmp').value,newIn:$('rqIn').value,newOut:$('rqOut').value,reason:$('rqReason').value});
@@ -233,6 +235,7 @@ $('reqForm').onsubmit=async ev=>{
     await api('requestCorrection',{recordId:editRec&&editRec.id,newIn:$('rqIn').value,newOut:$('rqOut').value,shift:$('rqShift').value,reason:$('rqReason').value});
     $('reqDlg').close();mcache={};await refresh();say('msg','修正を申請しました。岩久保の承認をお待ちください','ok');
   }catch(e){if(!e.handled)say('rqMsg',e.message,'err')}
+  finally{$('rqSubmit').disabled=false}
 };
 
 /* ---- 設定(PIN) ---- */
