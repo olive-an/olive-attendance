@@ -53,11 +53,7 @@ function route(req) {
   var emp = authenticate(req.token);
   switch (req.action) {
     case 'status': return status(emp, req);
-    case 'punch':
-      var fresh = false;
-      var res = withLock(function () { return punch(emp, req, function () { fresh = true; }); });
-      if (fresh) notifyPunch(emp, res); // ロックの外で送る(ほかの人の打刻を待たせない)
-      return res;
+    case 'punch': return withLock(function () { return punch(emp, req); });
     case 'adminEdit': requireAdmin(emp); return withLock(function () { return adminEdit(emp, req); });
     case 'changePin': return changePin(emp, req);
     case 'requestCorrection': return withLock(function () { return requestCorrection(emp, req); });
@@ -371,11 +367,10 @@ function openRecord(list) {
 }
 
 /** 同じ rid の打刻は1回しか記録しない(連打・再送の対策)。2回目以降は1回目の結果をそのまま返す */
-function punch(e, req, onFresh) {
+function punch(e, req) {
   var rid = String(req.rid || '').slice(0, 64), key = 'p:' + e.id + ':' + rid;
   if (rid) { var hit = cacheGet(key); if (hit) return JSON.parse(hit); }
   var res = doPunch(e, req);
-  if (onFresh) onFresh();
   if (rid) cachePut(key, JSON.stringify(res), 600);
   return res;
 }
@@ -530,24 +525,6 @@ function adminEdit(admin, req) {
   applyCorrection({ id: id, recordId: recordId, empId: empId, name: name, newShift: shift, newIn: newIn, newOut: newOut }, now, '管理者修正', '管理者追加');
   appendRowText(load(SH.REQ).sh, [id, now, empId, name, recordId, oldIn, oldOut, newIn, newOut, shift, reason, '承認', admin.name, now, '管理者が直接修正'], REQ_FMT);
   return { ok: true };
-}
-
-/* ---------- 打刻の通知 ---------- */
-/** Apps Script で1回実行すると、実行した人のメールに打刻の通知が届くようになる */
-function testNotify() {
-  var to = Session.getEffectiveUser().getEmail();
-  MailApp.sendEmail(to, '【打刻】通知の確認', '打刻の通知を始めました。止める時は stopNotify を実行してください。');
-  PropertiesService.getScriptProperties().setProperty('NOTIFY_TO', to);
-}
-function stopNotify() { PropertiesService.getScriptProperties().deleteProperty('NOTIFY_TO'); }
-/** 通知に失敗しても、打刻は成功のままにする */
-function notifyPunch(e, res) {
-  try {
-    var to = PropertiesService.getScriptProperties().getProperty('NOTIFY_TO');
-    if (!to) return;
-    var label = res.type === 'in' ? '出勤' : '退勤', time = res.at.slice(5, 16);
-    MailApp.sendEmail(to, '【打刻】' + e.name + ' ' + label + ' ' + time, e.name + '\n' + label + ' ' + res.at + '\n場所 ' + (res.place || '記録なし'));
-  } catch (err) { logError({ action: 'notify' }, err); }
 }
 
 /* ---------- 管理者 ---------- */
