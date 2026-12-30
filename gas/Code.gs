@@ -54,6 +54,7 @@ function route(req) {
   switch (req.action) {
     case 'status': return status(emp, req);
     case 'punch': return withLock(function () { return punch(emp, req); });
+    case 'adminEdit': requireAdmin(emp); return withLock(function () { return adminEdit(emp, req); });
     case 'changePin': return changePin(emp, req);
     case 'requestCorrection': return withLock(function () { return requestCorrection(emp, req); });
     case 'adminRequests': requireAdmin(emp); return adminRequests(req);
@@ -432,6 +433,7 @@ function reqObj(r) {
 }
 
 function requestCorrection(e, req) {
+  if (!isAdmin(e)) fail('打刻の修正は、管理者に伝えてください');
   var conf = getConf(), now = nowStr();
   var newIn = normTime(req.newIn), newOut = normTime(req.newOut);
   if (minutesBetween(newIn, newOut) <= 0) fail('退勤は出勤より後にしてください');
@@ -475,24 +477,53 @@ function adminDecide(admin, req) {
   if (idx < 0) fail('申請が見つかりません');
   var q = reqObj(t.rows[idx]);
   if (q.state !== '申請中') fail('この申請はすでに処理済みです');
-  var now = nowStr(), conf = getConf();
-  if (decision === '承認') {
-    var p = load(SH.PUNCH), c = calc(q.newIn, q.newOut, q.newShift, conf);
-    if (q.recordId) {
-      var found = -1;
-      p.rows.forEach(function (r, i) { if (r[0] === q.recordId) found = i; });
-      if (found < 0) fail('対象の打刻が見つかりません');
-      var cur = p.rows[found].slice();
-      cur[3] = q.newShift; cur[5] = q.newIn; cur[6] = q.newOut; cur[7] = c.brk; cur[8] = c.work; cur[9] = '修正済';
-      cur[10] = (cur[10] ? cur[10] + ' / ' : '') + '修正承認 ' + q.id; cur[11] = tstr(cur[11]); cur[12] = now;
-      PUNCH_TIME_COLS.forEach(function (c) { p.sh.getRange(found + 2, c).setNumberFormat('@'); });
-      setRow(p.sh, found + 2, cur);
-    } else {
-      appendRowText(p.sh, [recId(), q.empId, q.name, q.newShift, '', q.newIn, q.newOut, c.brk, c.work, '修正済', '追加承認 ' + q.id, now, now], PUNCH_FMT);
-    }
-  }
+  var now = nowStr();
+  if (decision === '承認') applyCorrection(q, now, '修正承認', '追加承認');
   t.sh.getRange(idx + 2, 14).setNumberFormat('@');
   t.sh.getRange(idx + 2, 12, 1, 4).setValues([[decision === '承認' ? '承認' : '却下', admin.name, now, comment]]);
+  return { ok: true };
+}
+
+/** 打刻シートを直す(recordId があれば上書き、無ければ追加) */
+function applyCorrection(q, now, editNote, addNote) {
+  var conf = getConf();
+  var p = load(SH.PUNCH), c = calc(q.newIn, q.newOut, q.newShift, conf);
+  if (q.recordId) {
+    var found = -1;
+    p.rows.forEach(function (r, i) { if (r[0] === q.recordId) found = i; });
+    if (found < 0) fail('対象の打刻が見つかりません');
+    var cur = p.rows[found].slice();
+    cur[3] = q.newShift; cur[5] = q.newIn; cur[6] = q.newOut; cur[7] = c.brk; cur[8] = c.work; cur[9] = '修正済';
+    cur[10] = (cur[10] ? cur[10] + ' / ' : '') + editNote + ' ' + q.id; cur[11] = tstr(cur[11]); cur[12] = now;
+    PUNCH_TIME_COLS.forEach(function (c) { p.sh.getRange(found + 2, c).setNumberFormat('@'); });
+    setRow(p.sh, found + 2, cur);
+  } else {
+    appendRowText(p.sh, [recId(), q.empId, q.name, q.newShift, '', q.newIn, q.newOut, c.brk, c.work, '修正済', addNote + ' ' + q.id, now, now], PUNCH_FMT);
+  }
+}
+
+/** 管理者が打刻を直接直す・追加する。直す前の値は「修正申請」シートに残る */
+function adminEdit(admin, req) {
+  var conf = getConf(), now = nowStr(), newIn = normTime(req.newIn), newOut = normTime(req.newOut);
+  if (minutesBetween(newIn, newOut) <= 0) fail('退勤は出勤より後にしてください');
+  if (minutesBetween(newIn, newOut) > conf.maxHours * 60) fail('勤務が' + conf.maxHours + '時間を超えています');
+  if (minutesBetween(newOut, now) < 0) fail('未来の日時は登録できません');
+  var reason = String(req.reason || '').trim().slice(0, 200);
+  if (!reason) fail('修正の理由を入力してください');
+  var recordId = String(req.recordId || ''), empId = String(req.empId || ''), name = '', shift = '通常', oldIn = '', oldOut = '';
+  if (recordId) {
+    var rec = null;
+    load(SH.PUNCH).rows.forEach(function (r, i) { if (r[0] === recordId) rec = recFromRow(r, i); });
+    if (!rec) fail('対象の打刻が見つかりません');
+    empId = rec.empId; name = rec.name; shift = rec.shift; oldIn = rec.inAt; oldOut = rec.outAt;
+  } else {
+    var emp = findEmp(empId);
+    if (!emp) fail('従業員が見つかりません');
+    name = emp.name;
+  }
+  var id = 'Q' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000);
+  applyCorrection({ id: id, recordId: recordId, empId: empId, name: name, newShift: shift, newIn: newIn, newOut: newOut }, now, '管理者修正', '管理者追加');
+  appendRowText(load(SH.REQ).sh, [id, now, empId, name, recordId, oldIn, oldOut, newIn, newOut, shift, reason, '承認', admin.name, now, '管理者が直接修正'], REQ_FMT);
   return { ok: true };
 }
 

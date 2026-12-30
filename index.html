@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="app-ver" content="2026-12-30b"><meta name="theme-color" content="#126a56"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="おりーぶ庵 勤怠"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><title>おりーぶ庵 打刻管理</title><link rel="stylesheet" href="./style.css"></head><body>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="app-ver" content="2026-12-30c"><meta name="theme-color" content="#126a56"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="おりーぶ庵 勤怠"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><title>おりーぶ庵 打刻管理</title><link rel="stylesheet" href="./style.css"></head><body>
 <main class="app">
 <small>おりーぶ庵株式会社　｜　打刻管理 Ver.2</small>
 
@@ -34,7 +34,9 @@
 </div>
 
 <div id="adminView" class="hidden">
-<h2>打刻一覧（誰が・どこで）</h2><div id="punchList"></div>
+<h2>打刻一覧（誰が・どこで）</h2><button class="secondary" id="adminAdd" style="width:100%">打刻し忘れを追加</button>
+<p class="notice" id="amsg" role="status"></p>
+<div id="punchList"></div>
 <h2>承認待ち</h2><div id="pending"></div>
 <h2>要確認（打刻漏れ）</h2><div id="warnList"></div>
 <div class="row"><h2 style="margin:0">月次一覧</h2><div><button class="secondary small" id="aprev">◀</button> <b id="amonthLabel"></b> <button class="secondary small" id="anext">▶</button></div></div>
@@ -42,7 +44,6 @@
 <button class="secondary" id="csv" style="margin-top:10px;width:100%">この月をCSVで保存</button>
 <h2>PINの再発行</h2>
 <select id="resetSel"></select><button class="secondary" id="resetBtn" style="margin-top:8px;width:100%">選んだ人のPINを再発行</button>
-<p class="notice" id="amsg" role="status"></p>
 </div>
 </section>
 
@@ -53,14 +54,15 @@
 </main>
 
 <dialog id="reqDlg"><form method="dialog" id="reqForm">
-<h2 style="margin-top:0">修正の申請</h2>
+<h2 style="margin-top:0" id="reqTitle">修正の申請</h2>
 <p class="muted" id="reqTarget"></p>
+<div id="rqEmpRow" class="hidden"><label for="rqEmp">従業員</label><select id="rqEmp"></select></div>
 <div id="rqShiftRow"><label>勤務区分</label><select id="rqShift"></select></div>
 <label for="rqIn">正しい出勤日時</label><input id="rqIn" type="datetime-local" required>
 <label for="rqOut">正しい退勤日時</label><input id="rqOut" type="datetime-local" required>
 <label for="rqReason">理由(必須)</label><textarea id="rqReason" maxlength="200" required></textarea>
 <p class="notice err" id="rqMsg"></p>
-<div class="actions"><button type="button" class="secondary" id="rqCancel">閉じる</button><button type="submit" class="button" style="margin:0;padding:12px;font-size:17px">申請する</button></div>
+<div class="actions"><button type="button" class="secondary" id="rqCancel">閉じる</button><button type="submit" id="rqSubmit" class="button" style="margin:0;padding:12px;font-size:17px">申請する</button></div>
 </form></dialog>
 
 <dialog id="decDlg"><form method="dialog" id="decForm">
