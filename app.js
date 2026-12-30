@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const API=window.OLIVE_API_URL||'';
 const SKEY='olive_att_session_v2',EKEY='olive_att_empid';
 const SIMPLE=!!window.OLIVE_SIMPLE,SITE=window.OLIVE_SIMPLE_SITE||'本部';
-let S=null,month=null,amonth=null,st=null,shift=SIMPLE?'通常':'日勤',decReq=null,editRec=null;
+let adminEditing=false,S=null,month=null,amonth=null,st=null,shift=SIMPLE?'通常':'日勤',decReq=null,editRec=null;
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 
 const jst=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date());
@@ -42,7 +42,7 @@ $('logoutTop').onclick=$('logoutBig').onclick=()=>{if(confirm('ログアウト�
 // 簡単モード: 出勤・退勤・ログアウトだけを出す(打刻し忘れの申請は小さく残す)
 if(SIMPLE){
   ['logoutTop','menuBtn','historyBox','reqsBox'].forEach(id=>$(id).classList.add('hidden'));
-  $('addReq').className='linklike';$('addReq').textContent='打刻し忘れた時はこちら';
+  $('addReq').classList.add('hidden'); // 打刻し忘れの修正は管理側で行う
 }else $('logoutBig').classList.add('hidden');
 $('logout').onclick=()=>{$('menuDlg').dataset.force='';$('menuDlg').close();logout()};
 
@@ -207,17 +207,29 @@ async function doPunch(type){
 
 /* ---- 修正申請 ---- */
 const toLocal=s=>s?String(s).slice(0,16).replace(' ','T'):'';
-function openReq(r){
-  editRec=r||null;say('rqMsg','');
-  $('reqTarget').textContent=r?`対象：${hm(r.inAt)}　${r.shift}`:'打刻をし忘れた日の勤務を追加します';
+function openReq(r,admin){
+  editRec=r||null;adminEditing=!!admin;say('rqMsg','');
+  $('rqEmpRow').classList.toggle('hidden',!(admin&&!r));
+  $('reqTitle').textContent=admin?(r?'打刻の修正':'打刻の追加'):'修正の申請';
+  $('rqSubmit').textContent=admin?'保存する':'申請する';
+  $('reqTarget').textContent=admin?(r?`${r.name}　${hm(r.inAt)}`:'打刻し忘れた人の勤務を追加します'):r?`対象：${hm(r.inAt)}　${r.shift}`:'打刻をし忘れた日の勤務を追加します';
   $('rqShift').value=SIMPLE?'通常':(r?r.shift:shift);if(!$('rqShift').value)$('rqShift').selectedIndex=0;$('rqIn').value=toLocal(r&&r.inAt);$('rqOut').value=toLocal(r&&r.outAt);$('rqReason').value='';
   $('reqDlg').showModal();
 }
 $('addReq').onclick=()=>openReq(null);
+$('adminAdd').onclick=()=>{
+  if(!adminData)return;
+  $('rqEmp').replaceChildren(...adminData.employees.filter(e=>e.active).map(e=>el('option',{value:e.id,textContent:e.name})));
+  openReq(null,true);
+};
 $('rqCancel').onclick=()=>$('reqDlg').close();
 $('reqForm').onsubmit=async ev=>{
   ev.preventDefault();say('rqMsg','送信中…');
   try{
+    if(adminEditing){
+      await api('adminEdit',{recordId:editRec&&editRec.id,empId:$('rqEmp').value,newIn:$('rqIn').value,newOut:$('rqOut').value,reason:$('rqReason').value});
+      $('reqDlg').close();say('amsg','打刻を保存しました','ok');await adminRefresh();return;
+    }
     await api('requestCorrection',{recordId:editRec&&editRec.id,newIn:$('rqIn').value,newOut:$('rqOut').value,shift:$('rqShift').value,reason:$('rqReason').value});
     $('reqDlg').close();mcache={};await refresh();say('msg','修正を申請しました。岩久保の承認をお待ちください','ok');
   }catch(e){if(!e.handled)say('rqMsg',e.message,'err')}
@@ -261,7 +273,8 @@ function renderPunchList(records){
     const d=el('div',{className:'history punch'});
     d.append(el('b',{textContent:r.name}),
       el('div',{},`出勤 ${hm(r.inAt)}　`,placeNode(r.site,r.inLat,r.inLng)),
-      el('div',{},r.outAt?`退勤 ${hm(r.outAt)}　`:'退勤 まだ',r.outAt?placeNode(r.outSite,r.outLat,r.outLng):''));
+      el('div',{},r.outAt?`退勤 ${hm(r.outAt)}　`:'退勤 まだ',r.outAt?placeNode(r.outSite,r.outLat,r.outLng):''),
+      el('button',{type:'button',className:'secondary small',textContent:'修正',onclick:()=>openReq(r,true)}));
     box.append(d);
   }
 }
