@@ -43,6 +43,7 @@ $('logoutTop').onclick=$('logoutBig').onclick=()=>{if(confirm('ログアウト�
 if(SIMPLE){
   ['logoutTop','menuBtn','historyBox','reqsBox'].forEach(id=>$(id).classList.add('hidden'));
   $('addReq').classList.add('hidden'); // 打刻し忘れの修正は管理側で行う
+  $('myHist').classList.remove('hidden');
 }else $('logoutBig').classList.add('hidden');
 $('logout').onclick=()=>{$('menuDlg').dataset.force='';$('menuDlg').close();logout()};
 
@@ -111,13 +112,22 @@ function renderHistory(){
   }
   if(histMonths<36)h.append(el('button',{className:'secondary small',textContent:'さらに前の月を見る',onclick:()=>{histMonths+=6;renderHistory()}}));
 }
+// 本人が今月の打刻を確認する(直せない)
+function renderMine(){
+  const box=$('myList');box.replaceChildren();
+  if(!st||!st.records.length){box.textContent='今月の記録はありません';return}
+  for(const r of st.records)box.append(el('div',{className:'history punch'},
+    el('div',{},`出勤 ${hm(r.inAt)}　${r.site||''}`),
+    el('div',{},r.outAt?`退勤 ${hm(r.outAt)}　${r.outSite||''}　実働 ${dur(r.work)}`:'退勤 まだ')));
+}
+$('myHist').onclick=()=>{$('myList').classList.toggle('hidden')};
 function render(){
   {
     const o=st.open;
     $('state').textContent=o?'勤務中':'勤務前';
     $('inForm').classList.toggle('hidden',!!o);
     $('outBtn').disabled=!o;$('inBtn').disabled=!!o; // 退勤の直後でも続けて出勤できる
-    renderHistory();
+    renderHistory();renderMine();
     const q=$('myReqs');q.replaceChildren();
     if(!st.requests.length)q.textContent='申請はありません';
     for(const r of st.requests){
@@ -271,6 +281,10 @@ async function adminRefresh(){
     const [rq,mo]=await Promise.all([api('adminRequests',{state:'申請中'}),api('adminMonth',{month:amonth})]);
     adminData=mo;
     renderPunchList(mo.records);
+    const closed=mo.closed||'',isClosed=!!closed&&amonth<=closed;
+    $('closeBtn').textContent=isClosed?'締めを戻す':'この月を締める';
+    $('closeBtn').disabled=isClosed?amonth!==closed:amonth>=jst().slice(0,7);
+    $('closedLabel').textContent=closed?closed.replace('-','年')+'月まで締め済み':'';
     const p=$('pending');p.replaceChildren();
     if(!rq.requests.length)p.textContent='承認待ちはありません';
     for(const r of rq.requests){
@@ -313,6 +327,12 @@ $('resetBtn').onclick=async()=>{
   const sel=$('resetSel'),name=sel.selectedOptions[0]&&sel.selectedOptions[0].textContent;
   if(!name||!confirm(name+' のPINを再発行します。よろしいですか？'))return;
   try{const j=await api('adminResetPin',{empId:sel.value});alert(`${j.name} さんの新しいPIN：${j.pin}\n（この画面を閉じると再表示できません。本人に直接伝えてください）`);adminRefresh()}
+  catch(e){if(!e.handled)say('amsg',e.message,'err')}
+};
+$('closeBtn').onclick=async()=>{
+  const undo=!!adminData&&!!adminData.closed&&amonth<=adminData.closed;
+  if(!confirm(amonth.replace('-','年')+'月の'+(undo?'締めを戻しますか？':'打刻を締めますか？締めると直せなくなります')))return;
+  try{await api('adminClose',{month:amonth,undo});say('amsg',undo?'締めを戻しました':'締めました','ok');await adminRefresh()}
   catch(e){if(!e.handled)say('amsg',e.message,'err')}
 };
 $('csv').onclick=()=>{
