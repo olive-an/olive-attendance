@@ -65,22 +65,6 @@ async function refresh(){
   try{st=await api('status',{month});render()}
   catch(e){if(!e.handled)say('msg',e.message,'err')}
 }
-// 退勤の直後は誤って出勤を押さないよう、数分だけ「出勤する」を止める
-const INLOCK_MIN=1;let inLockT=null;
-function applyInLock(){
-  clearTimeout(inLockT);
-  let left=0;
-  if(!st.open){
-    const last=(st.records||[]).filter(r=>r.outAt).map(r=>String(r.outAt)).sort().pop();
-    if(last){const t=new Date(last.replace(' ','T')+'+09:00').getTime();left=t+INLOCK_MIN*60000-Date.now()}
-  }
-  const lock=!!st.open||(left>0&&left<=INLOCK_MIN*60000);
-  $('inBtn').disabled=lock;
-  if(!st.open&&lock){
-    $('inBtn').textContent='出勤する（退勤直後のため少しお待ちください）';
-    inLockT=setTimeout(applyInLock,Math.min(left+500,30000));
-  }else $('inBtn').textContent='出勤する';
-}
 let histMonths=6,mcache={},openM=new Set();
 const sumText=recs=>{
   const days=new Set(recs.map(r=>String(r.inAt).slice(0,10))).size;
@@ -132,7 +116,7 @@ function render(){
     const o=st.open;
     $('state').textContent=o?'勤務中':'勤務前';
     $('inForm').classList.toggle('hidden',!!o);
-    $('outBtn').disabled=!o;applyInLock();
+    $('outBtn').disabled=!o;$('inBtn').disabled=!!o; // 退勤の直後でも続けて出勤できる
     renderHistory();
     const q=$('myReqs');q.replaceChildren();
     if(!st.requests.length)q.textContent='申請はありません';
