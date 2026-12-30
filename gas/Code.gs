@@ -14,6 +14,7 @@ var HEAD = {
 };
 var SHIFTS = ['日勤', '夜勤', '直行直帰', '通常']; // 「通常」は勤務区分を選ばない運用(config.js の OLIVE_SIMPLE)用
 var NEAR_M = 200; // 拠点からこの距離以内(+測定誤差 最大300m)なら、その拠点とする
+var NIGHT_BREAK_MIN = 300; // 夜勤(22時から翌5時をまたぐ勤務)の休憩は5時間
 var TOKEN_DAYS = 14, MAX_FAIL = 5, LOCK_MIN = 15;
 
 /* ---------- エントリポイント ---------- */
@@ -234,7 +235,9 @@ function normTime(s) {
 function minutesBetween(a, b) { return Math.round((toDate(b) - toDate(a)) / 60000); }
 function calc(inAt, outAt, shift, conf) {
   var el = minutesBetween(inAt, outAt);
-  var brk = el > conf.minWork ? (conf.breaks[shift] || 0) : 0;
+  var night = toDate(inAt.slice(0, 10) + ' 22:00:00').getTime();
+  var overNight = toDate(inAt).getTime() <= night && toDate(outAt).getTime() >= night + 7 * 3600000;
+  var brk = overNight ? NIGHT_BREAK_MIN : el > conf.minWork ? (conf.breaks[shift] || 0) : 0;
   return { brk: brk, work: Math.max(0, el - brk) };
 }
 
