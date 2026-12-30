@@ -47,3 +47,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{border-bottom:1px
 @media (min-width:768px){.app{max-width:760px;padding-left:32px;padding-right:32px}}
 
 .whoRow{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap}.whoRow h1{margin:6px 0 16px}.whoRow button{margin-bottom:10px}
+
+.button.logout{background:#f2f4f2;color:#24463a;border:1px solid #ccd7d0;margin-top:22px}
+.linklike{display:block;margin:18px auto 0;background:none;border:0;color:var(--mute);text-decoration:underline;font-size:13px}
+.history.punch{white-space:normal}

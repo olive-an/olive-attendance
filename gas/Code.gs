@@ -6,25 +6,26 @@
  * 初回は setup() → issueInitialPins() を実行してからWebアプリとしてデプロイする。
  */
 var TZ = 'Asia/Tokyo';
-var SH = { EMP: '従業員', PUNCH: '打刻', REQ: '修正申請', CONF: '設定', PIN: '初期PIN配布' };
+var SH = { EMP: '従業員', PUNCH: '打刻', REQ: '修正申請', CONF: '設定', PIN: '初期PIN配布', SITE: '拠点', ERR: 'エラー記録' };
 var HEAD = {
   EMP: ['従業員ID', '氏名', 'カナ', '区分', '拠点', '在籍', 'PINハッシュ', 'ソルト', '要PIN変更', '失敗回数', 'ロック解除', '最終ログイン'],
-  PUNCH: ['記録ID', '従業員ID', '氏名', '勤務区分', '勤務先', '出勤日時', '退勤日時', '休憩分', '実労働分', '状態', '備考', '登録日時', '更新日時'],
+  PUNCH: ['記録ID', '従業員ID', '氏名', '勤務区分', '勤務先', '出勤日時', '退勤日時', '休憩分', '実労働分', '状態', '備考', '登録日時', '更新日時', '出勤緯度', '出勤経度', '退勤場所', '退勤緯度', '退勤経度'],
   REQ: ['申請ID', '申請日時', '従業員ID', '氏名', '記録ID', '修正前出勤', '修正前退勤', '修正後出勤', '修正後退勤', '修正後勤務区分', '理由', '状態', '承認者', '承認日時', '承認コメント']
 };
 var SHIFTS = ['日勤', '夜勤', '直行直帰', '通常']; // 「通常」は勤務区分を選ばない運用(config.js の OLIVE_SIMPLE)用
+var NEAR_M = 200; // 拠点からこの距離以内(+測定誤差 最大300m)なら、その拠点とする
 var TOKEN_DAYS = 14, MAX_FAIL = 5, LOCK_MIN = 15;
 
 /* ---------- エントリポイント ---------- */
 function doGet() { return respond({ ok: true, service: 'olive-attendance', version: 2 }); }
 
 function doPost(e) {
-  var out;
+  var out, req;
   try {
-    var req = JSON.parse(e.postData.contents);
+    req = JSON.parse(e.postData.contents);
     out = route(req);
   } catch (err) {
-    if (!err.userMessage) console.error(err && err.stack || err);
+    if (!err.userMessage) { console.error(err && err.stack || err); logError(req, err); }
     out = { ok: false, error: err.userMessage || '処理に失敗しました。時間をおいてもう一度お試しください', code: err.code || '' };
   }
   return respond(out);
@@ -33,6 +34,17 @@ function doPost(e) {
 function respond(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
+
+/** 予定外のエラーを「エラー記録」シートに残す(PINやトークンは書かない) */
+function logError(req, err) {
+  try {
+    var b = book(), sh = b.getSheetByName(SH.ERR);
+    if (!sh) { sh = b.insertSheet(SH.ERR); sh.appendRow(['日時', '操作', 'エラー内容']); }
+    if (sh.getLastRow() > 500) return;
+    sh.appendRow([nowStr(), safeText(req && req.action), safeText(err && err.message || err)]);
+  } catch (x) {}
+}
+function safeText(v) { return "'" + String(v == null ? '' : v).slice(0, 300); }
 
 function fail(msg, code) { var e = new Error(msg); e.userMessage = msg; e.code = code || ''; throw e; }
 
@@ -112,6 +124,8 @@ function setup() {
     ]);
     conf.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#d9ece4');
   }
+  ensurePunchCols(b.getSheetByName(SH.PUNCH));
+  setupSites();
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('SECRET')) props.setProperty('SECRET', Utilities.getUuid() + Utilities.getUuid());
   if (!props.getProperty('ADMIN_ID')) props.setProperty('ADMIN_ID', '11'); // 岩久保 博一 (名簿の番号)
@@ -139,6 +153,56 @@ function readConf() {
 }
 function num(v, d) { var n = Number(v); return isFinite(n) && v !== '' ? n : d; }
 
+/* ---------- 場所 ---------- */
+/** 打刻シートに位置の列が無ければ足す(以前からあるシート用) */
+function ensurePunchCols(sh) {
+  var n = HEAD.PUNCH.length;
+  if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+  if (!sh.getRange(1, n).getValue()) sh.getRange(1, 1, 1, n).setValues([HEAD.PUNCH]);
+}
+/**
+ * 「拠点」シートを用意し、住所があって緯度・経度が空の行を、住所から自動で埋める。
+ * 住所を書き足したあとに、この関数をもう一度実行する。
+ */
+function setupSites() {
+  var b = book(), sh = b.getSheetByName(SH.SITE);
+  if (!sh) {
+    sh = b.insertSheet(SH.SITE);
+    var rows = [['名前', '住所', '緯度', '経度']].concat(readConf().sites.map(function (s) { return [s, '', '', '']; }));
+    sh.getRange(1, 1, rows.length, 4).setValues(rows);
+    sh.setFrozenRows(1);
+  }
+  sh.getDataRange().getValues().slice(1).forEach(function (r, i) {
+    if (!r[1] || r[2] !== '' && r[3] !== '') return;
+    var res = Maps.newGeocoder().setLanguage('ja').setRegion('jp').geocode(String(r[1]));
+    if (res.status !== 'OK') return;
+    var p = res.results[0].geometry.location;
+    sh.getRange(i + 2, 3, 1, 2).setValues([[p.lat, p.lng]]);
+  });
+}
+function cleanLoc(loc) {
+  if (!loc) return null;
+  var lat = Number(loc.lat), lng = Number(loc.lng), acc = Number(loc.acc);
+  if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat: lat, lng: lng, acc: isFinite(acc) && acc > 0 ? acc : 0 };
+}
+function meters(a, b, c, d) {
+  var k = Math.PI / 180, x = Math.sin((c - a) * k / 2), y = Math.sin((d - b) * k / 2);
+  return 12742000 * Math.asin(Math.sqrt(x * x + Math.cos(a * k) * Math.cos(c * k) * y * y));
+}
+function placeName(loc) {
+  if (!loc) return '位置なし';
+  var sh = book().getSheetByName(SH.SITE), best = '', dist = Infinity, known = false;
+  (sh ? sh.getDataRange().getValues().slice(1) : []).forEach(function (r) {
+    if (!r[0] || r[2] === '' || r[3] === '') return;
+    known = true;
+    var m = meters(loc.lat, loc.lng, Number(r[2]), Number(r[3]));
+    if (m < dist) { dist = m; best = String(r[0]); }
+  });
+  if (!known) return '拠点未登録';
+  return dist <= NEAR_M + Math.min(loc.acc, 300) ? best : '拠点外';
+}
+
 /* ---------- 時刻 ---------- */
 /** シートの日時セルが日付型に自動変換されていても、'yyyy-MM-dd HH:mm:ss' の文字列として読む */
 function tstr(v) {
@@ -150,12 +214,12 @@ function setText(sh, row, col, val) { sh.getRange(row, col).setNumberFormat('@')
 /** 書式(日時などはテキスト、分数は数値)と値を、2回のシート操作でまとめて書く。書いた行番号を返す */
 function appendRowText(sh, row, fmts) {
   var r = sh.getLastRow() + 1, rg = sh.getRange(r, 1, 1, row.length);
-  rg.setNumberFormats([fmts]);
+  rg.setNumberFormats([fmts.slice(0, row.length)]);
   rg.setValues([row]);
   return r;
 }
 var PUNCH_TIME_COLS = [6, 7, 12, 13];
-var PUNCH_FMT = ['@', '@', '@', '@', '@', '@', '@', '0', '0', '@', '@', '@', '@'];
+var PUNCH_FMT = ['@', '@', '@', '@', '@', '@', '@', '0', '0', '@', '@', '@', '@', '@', '@', '@', '@', '@'];
 var REQ_FMT = ['@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@', '@'];
 
 function nowStr() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
@@ -277,9 +341,10 @@ function adminResetPin(req) {
 
 /* ---------- 打刻 ---------- */
 function recFromRow(r, i) {
-  return { row: i + 2, id: r[0], empId: String(r[1]), name: r[2], shift: r[3], site: r[4], inAt: tstr(r[5]), outAt: tstr(r[6]), brk: r[7], work: r[8], state: r[9], note: r[10], reg: tstr(r[11]) };
+  return { row: i + 2, id: r[0], empId: String(r[1]), name: r[2], shift: r[3], site: r[4], inAt: tstr(r[5]), outAt: tstr(r[6]), brk: r[7], work: r[8], state: r[9], note: r[10], reg: tstr(r[11]),
+    inLat: String(r[13] || ''), inLng: String(r[14] || ''), outSite: r[15] || '', outLat: String(r[16] || ''), outLng: String(r[17] || '') };
 }
-function pub(r) { return { id: r.id, empId: r.empId, name: r.name, shift: r.shift, site: r.site, inAt: r.inAt, outAt: r.outAt, brk: r.brk, work: r.work, state: r.state, note: r.note }; }
+function pub(r) { return { id: r.id, empId: r.empId, name: r.name, shift: r.shift, site: r.site, inAt: r.inAt, outAt: r.outAt, brk: r.brk, work: r.work, state: r.state, note: r.note, inLat: r.inLat, inLng: r.inLng, outSite: r.outSite, outLat: r.outLat, outLng: r.outLng }; }
 function recId() { return 'R' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000); }
 
 var PUNCH_TAIL = 2500; // 直近の約2500行(全員分。当月分は十分に含まれる)
@@ -320,11 +385,15 @@ function doPunch(e, req) {
     open = null;
   }
   var res = { ok: true, at: now, type: req.type };
+  ensurePunchCols(m.sh);
+  // located: 位置を送ってくる新しい画面。古い画面は従来どおり選んだ勤務先を記録する
+  var located = req.loc !== undefined, loc = cleanLoc(req.loc), place = located ? placeName(loc) : '';
+  var lat = loc ? String(loc.lat) : '', lng = loc ? String(loc.lng) : '';
   if (req.type === 'in') {
     if (open) fail('すでに出勤中です');
     if (SHIFTS.indexOf(req.shift) < 0) fail('勤務区分を選んでください');
-    if (conf.sites.indexOf(req.site) < 0) fail('勤務先を選んでください');
-    var row = [recId(), e.id, e.name, req.shift, req.site, now, '', '', '', '勤務中', String(req.note || '').slice(0, 100), now, now];
+    if (!located && conf.sites.indexOf(req.site) < 0) fail('勤務先を選んでください');
+    var row = [recId(), e.id, e.name, req.shift, located ? place : req.site, now, '', '', '', '勤務中', String(req.note || '').slice(0, 100), now, now, lat, lng, '', '', ''];
     var rowNo = appendRowText(m.sh, row, PUNCH_FMT);
     m.list.push(recFromRow(row, rowNo - 2));
   } else if (req.type === 'out') {
@@ -333,11 +402,16 @@ function doPunch(e, req) {
     var rg = m.sh.getRange(open.row, 7, 1, 7);
     rg.setNumberFormats([['@', '0', '0', '@', '@', '@', '@']]);
     rg.setValues([[now, c.brk, c.work, '完了', open.note, open.reg, now]]);
+    var out = m.sh.getRange(open.row, 16, 1, 3);
+    out.setNumberFormats([['@', '@', '@']]);
+    out.setValues([[place, lat, lng]]);
+    open.outSite = place; open.outLat = lat; open.outLng = lng;
     open.outAt = now; open.brk = c.brk; open.work = c.work; open.state = '完了';
     res.work = c.work;
   } else {
     fail('不明な打刻です');
   }
+  res.place = place;
   var st = monthState(m.list, month);
   res.month = st.month; res.open = st.open; res.records = st.records;
   return res;
