@@ -1,4 +1,4 @@
-<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="app-ver" content="2026-12-30f"><meta name="theme-color" content="#126a56"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="おりーぶ庵 勤怠"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><title>おりーぶ庵 打刻管理</title><link rel="stylesheet" href="./style.css"></head><body>
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="app-ver" content="2026-12-30g"><meta name="theme-color" content="#126a56"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="おりーぶ庵 勤怠"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="manifest" href="./manifest.webmanifest"><title>おりーぶ庵 打刻管理</title><link rel="stylesheet" href="./style.css"></head><body>
 <main class="app">
 <small>おりーぶ庵株式会社　｜　打刻管理 Ver.2</small>
 
@@ -64,6 +64,7 @@
 <div id="rqShiftRow"><label>勤務区分</label><select id="rqShift"></select></div>
 <label for="rqIn">正しい出勤日時</label><input id="rqIn" type="datetime-local" required>
 <label for="rqOut">正しい退勤日時</label><input id="rqOut" type="datetime-local" required>
+<div id="rqBrkRow" class="hidden"><label for="rqBrk">実際の休憩時間</label><select id="rqBrk"><option value="">自動で計算</option><option value="0">休憩なし</option><option value="15">15分</option><option value="30">30分</option><option value="45">45分</option><option value="60">1時間</option><option value="90">1時間30分</option><option value="120">2時間</option><option value="180">3時間</option><option value="240">4時間</option><option value="270">4時間30分</option><option value="300">5時間</option></select></div>
 <label for="rqReason">理由(必須)</label><textarea id="rqReason" maxlength="200" required></textarea>
 <p class="notice err" id="rqMsg"></p>
 <div class="actions"><button type="button" class="secondary" id="rqCancel">閉じる</button><button type="submit" id="rqSubmit" class="button" style="margin:0;padding:12px;font-size:17px">申請する</button></div>

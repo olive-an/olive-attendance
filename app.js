@@ -207,6 +207,10 @@ function openReq(r,admin){
   $('reqTitle').textContent=admin?(r?'打刻の修正':'打刻の追加'):'修正の申請';
   $('rqSubmit').textContent=admin?'保存する':'申請する';
   $('reqTarget').textContent=admin?(r?`${r.name}　${hm(r.inAt)}`:'打刻し忘れた人の勤務を追加します'):r?`対象：${hm(r.inAt)}　${r.shift}`:'打刻をし忘れた日の勤務を追加します';
+  $('rqBrkRow').classList.toggle('hidden',!admin);
+  // 前回、休憩を手で選んだ記録は、その値を残す
+  $('rqBrk').value=r&&String(r.note||'').split(' / ').pop().includes('休憩手入力')?String(r.brk):'';
+  if($('rqBrk').selectedIndex<0)$('rqBrk').value='';
   $('rqShift').value=SIMPLE?'通常':(r?r.shift:shift);if(!$('rqShift').value)$('rqShift').selectedIndex=0;$('rqIn').value=toLocal(r&&r.inAt);$('rqOut').value=toLocal(r&&r.outAt);$('rqReason').value='';
   $('reqDlg').showModal();
 }
@@ -223,7 +227,7 @@ $('reqForm').onsubmit=async ev=>{
   $('rqSubmit').disabled=true;say('rqMsg','送信中…');
   try{
     if(adminEditing){
-      await api('adminEdit',{recordId:editRec&&editRec.id,empId:$('rqEmp').value,newIn:$('rqIn').value,newOut:$('rqOut').value,reason:$('rqReason').value});
+      await api('adminEdit',{recordId:editRec&&editRec.id,empId:$('rqEmp').value,newIn:$('rqIn').value,newOut:$('rqOut').value,brk:$('rqBrk').value,reason:$('rqReason').value});
       $('reqDlg').close();say('amsg','打刻を保存しました','ok');await adminRefresh();return;
     }
     await api('requestCorrection',{recordId:editRec&&editRec.id,newIn:$('rqIn').value,newOut:$('rqOut').value,shift:$('rqShift').value,reason:$('rqReason').value});
