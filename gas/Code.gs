@@ -497,6 +497,10 @@ function adminDecide(admin, req) {
 function applyCorrection(q, now, editNote, addNote) {
   var conf = getConf();
   var p = load(SH.PUNCH), c = calc(q.newIn, q.newOut, q.newShift, conf);
+  if (q.brk !== undefined && q.brk !== null) {
+    c = { brk: q.brk, work: Math.max(0, minutesBetween(q.newIn, q.newOut) - q.brk) };
+    editNote = '休憩手入力 ' + editNote; addNote = '休憩手入力 ' + addNote;
+  }
   if (q.recordId) {
     var found = -1;
     p.rows.forEach(function (r, i) { if (r[0] === q.recordId) found = i; });
@@ -531,9 +535,14 @@ function adminEdit(admin, req) {
     name = emp.name;
   }
   checkOpenMonth(oldIn); checkOpenMonth(newIn);
+  var brk = null; // 空欄は自動計算。指定があれば実際の休憩(分)を使う
+  if (req.brk !== undefined && req.brk !== null && String(req.brk) !== '') {
+    brk = Number(req.brk);
+    if (!(brk >= 0 && Math.floor(brk) === brk && brk < minutesBetween(newIn, newOut))) fail('休憩時間が正しくありません');
+  }
   var id = 'Q' + Utilities.formatDate(new Date(), TZ, 'yyyyMMddHHmmss') + Math.floor(Math.random() * 1000);
-  applyCorrection({ id: id, recordId: recordId, empId: empId, name: name, newShift: shift, newIn: newIn, newOut: newOut }, now, '管理者修正', '管理者追加');
-  appendRowText(load(SH.REQ).sh, [id, now, empId, name, recordId, oldIn, oldOut, newIn, newOut, shift, reason, '承認', admin.name, now, '管理者が直接修正'], REQ_FMT);
+  applyCorrection({ id: id, recordId: recordId, empId: empId, name: name, newShift: shift, newIn: newIn, newOut: newOut, brk: brk }, now, '管理者修正', '管理者追加');
+  appendRowText(load(SH.REQ).sh, [id, now, empId, name, recordId, oldIn, oldOut, newIn, newOut, shift, reason, '承認', admin.name, now, '管理者が直接修正' + (brk === null ? '' : '(休憩' + brk + '分)')], REQ_FMT);
   return { ok: true };
 }
 
